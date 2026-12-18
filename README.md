@@ -4,23 +4,29 @@
   </a>
 </p>
 
-<h1 align="center">LNReader</h1>
+<h1 align="center">LNReader Translation</h1>
 
 <p align="center">
-  LNReader is a free and open source light novel reader for Android, inspired by Tachiyomi.
+  <a href="https://github.com/SalimKr/lnreader/releases/latest/download/LNReader-translation.apk">
+    <img alt="Download the latest Android APK" src="https://img.shields.io/badge/Download_Android_APK-16734B?style=for-the-badge&logo=android&logoColor=white">
+  </a>
+</p>
+
+<p align="center">
+  This fork of <a href="https://github.com/lnreader/lnreader">LNReader</a> adds dual-language reading, Arabic translation and background chapter downloads.
 </p>
 
 <div align="center">
   <a href="https://discord.gg/QdcWN4MD63">
     <img alt="Discord Chat" src="https://img.shields.io/discord/835746409357246465.svg?logo=discord&logoColor=white&logoWidth=20&labelColor=5865F2&color=4752C4&label=discord&style=flat">
   </a>
-  <a href="https://github.com/lnreader/lnreader/releases">
-    <img alt="GitHub Downloads" src="https://img.shields.io/github/downloads/lnreader/lnreader/total?label=downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat">
+  <a href="https://github.com/SalimKr/lnreader/releases">
+    <img alt="GitHub Downloads" src="https://img.shields.io/github/downloads/SalimKr/lnreader/total?label=downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat">
   </a>
 </div>
 
 <div align="center">
-  <img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/lnreader/lnreader/build.yml?labelColor=27303D&style=flat">
+  <img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/SalimKr/lnreader/build.yml?branch=translation&labelColor=27303D&style=flat">
   <a href="https://github.com/lnreader/lnreader/blob/main/LICENSE">
     <img alt="GitHub" src="https://img.shields.io/github/license/lnreader/lnreader?labelColor=27303D&color=1a73e8&style=flat">
   </a>
@@ -32,17 +38,13 @@
 <h2 align="center">Download</h2>
 
 <p align="center">
-  <a href="https://github.com/lnreader/lnreader/releases/latest">
-    <img alt="GitHub release (latest by date)" src="https://img.shields.io/github/v/release/lnreader/lnreader?label=Stable&labelColor=0d7377&color=084c4e&style=flat">
-  </a>
-  <a href="https://github.com/lnreader/lnreader/releases/latest">
-    <img alt="GitHub release (latest SemVer)" src="https://img.shields.io/github/v/release/lnreader/lnreader?include_prereleases&sort=semver&label=Beta&labelColor=3d3d5c&color=2a2a47&style=flat">
-  </a>
+  <strong><a href="https://github.com/SalimKr/lnreader/releases/latest/download/LNReader-translation.apk">Download the latest APK</a></strong> ·
+  <a href="https://github.com/SalimKr/lnreader/releases/latest">Release notes and SHA-256</a> ·
+  <a href="https://github.com/SalimKr/lnreader/tree/translation">Fork source code</a>
 </p>
 
-<p align="center">
-  Get the app from our <a href="https://github.com/lnreader/lnreader/releases">releases page</a>.
-</p>
+Install this APK once to receive in-app alerts for future builds from this fork.
+You can also check manually under <strong>More → About → Check for updates</strong>.
 
 <p align="center">
   <em>Android 7.0 or higher.</em>
