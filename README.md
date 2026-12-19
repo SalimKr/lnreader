@@ -26,7 +26,9 @@
 </div>
 
 <div align="center">
-  <img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/SalimKr/lnreader/build.yml?branch=translation&labelColor=27303D&style=flat">
+  <a href="https://github.com/SalimKr/lnreader/actions/workflows/build.yml?query=branch%3Apersonal-apk">
+    <img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/SalimKr/lnreader/build.yml?branch=personal-apk&labelColor=27303D&style=flat">
+  </a>
   <a href="https://github.com/lnreader/lnreader/blob/main/LICENSE">
     <img alt="GitHub" src="https://img.shields.io/github/license/lnreader/lnreader?labelColor=27303D&color=1a73e8&style=flat">
   </a>
@@ -40,7 +42,8 @@
 <p align="center">
   <strong><a href="https://github.com/SalimKr/lnreader/releases/latest/download/LNReader-translation.apk">Download the latest APK</a></strong> ·
   <a href="https://github.com/SalimKr/lnreader/releases/latest">Release notes and SHA-256</a> ·
-  <a href="https://github.com/SalimKr/lnreader/tree/translation">Fork source code</a>
+  <a href="https://github.com/SalimKr/lnreader/tree/personal-apk">APK source code</a> ·
+  <a href="https://github.com/SalimKr/lnreader/tree/translation">Translation features</a>
 </p>
 
 Install this APK once to receive in-app alerts for future builds from this fork.
