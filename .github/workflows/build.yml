@@ -1,6 +1,9 @@
-name: Build Preview
+name: Build
+run-name: ${{ github.ref_name == 'personal-apk' && 'LNReader translation APK' || 'Build Preview' }} · ${{ github.ref_name }}
 
 on:
+  push:
+    branches: [personal-apk]
   schedule:
     - cron: '30 0 * * *'
   workflow_dispatch:
@@ -19,8 +22,17 @@ env:
   NODE_ENV: 'production'
 
 jobs:
+  # Keep the existing workflow's run number for Android version codes.
+  translation-apk:
+    if: github.repository == 'SalimKr/lnreader' && github.ref == 'refs/heads/personal-apk' && github.event_name != 'schedule'
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/translation-apk.yml
+
   check-preview:
     name: Check Preview
+    if: github.event_name != 'push' && (github.repository != 'SalimKr/lnreader' || github.ref != 'refs/heads/personal-apk')
     runs-on: ubuntu-24.04
     outputs:
       should-build: ${{ steps.preview.outputs.should-build }}
