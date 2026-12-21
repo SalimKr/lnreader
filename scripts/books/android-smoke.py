@@ -86,6 +86,7 @@ def main():
         raise RuntimeError('Control import failed')
 
     # Verify the local import survives process death, with network disabled.
+    reader_error = None
     adb('shell', 'am', 'force-stop', APP)
     adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
     try:
@@ -96,9 +97,14 @@ def main():
         find('The Harbor Map')
         photo('library')
         press(r'\bDawn\b')
+        find(r'^\s*Got it\s*$', tap=True, timeout=8, required=False)
         find('first fishing boat|empty pier|عادت السفينة')
         photo('reader')
         note('Offline reader', 'Control chapter visible after process restart')
+    except RuntimeError as exc:
+        photo('offline-error')
+        reader_error = exc
+        note('Offline reader', str(exc))
     finally:
         adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable')
 
@@ -122,6 +128,8 @@ def main():
     press('Search books')
     note('Live anonymous query', find('Results ·|No matching|'+errors, timeout=55, required=False) or 'Unverified')
     photo('search')
+    if reader_error:
+        raise reader_error
 
 
 try:
