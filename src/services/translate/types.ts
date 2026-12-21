@@ -1,10 +1,17 @@
 export type ProviderId = 'gtx' | 'google' | 'deepl' | 'microsoft';
 
+export class NoTranslatableTextError extends Error {}
+
 export interface TranslationRequestOptions {
   signal?: AbortSignal;
   /** Background jobs can wait. An interactive reader needs the original immediately. */
   onCooldown?: (retryAt: number) => void;
   onChunkComplete?: () => void;
+  resumeChunk?: (
+    index: number,
+    source: string[],
+    translate: () => Promise<string[]>,
+  ) => Promise<string[]>;
 }
 
 export interface TranslationProvider {

@@ -18,6 +18,7 @@ import {
 import { findCachedTranslation, translationKey } from './translationCache';
 import { GtxCooldownError } from './providers/gtxQueue';
 import { translateForStorage } from './translateForStorage';
+import { NoTranslatableTextError } from './types';
 import {
   OfflineError,
   throwIfOffline,
@@ -53,13 +54,13 @@ export const translateNovel = async (
   const total = chapterIds.length;
   let next = 0;
   let completed = 0;
-  let failed = 0;
+  const failures: string[] = [];
   let cached = 0;
   let skipped = 0;
-  let firstFailure: string | undefined;
 
-  const translateOne = async (chapterId: number) => {
-    const chapter = await getChapter(chapterId);
+  const translateOne = async (
+    chapter: Awaited<ReturnType<typeof getChapter>>,
+  ) => {
     if (!chapter || chapter.novelId !== novelId) {
       throw new Error('Chapter unavailable');
     }
@@ -99,8 +100,13 @@ export const translateNovel = async (
     while (next < total) {
       if (signal?.aborted) throw new Error('Translation cancelled');
       const chapterId = chapterIds[next++];
+      let label = '#' + chapterId;
       try {
-        await translateOne(chapterId);
+        const chapter = await getChapter(chapterId);
+        if (chapter?.novelId === novelId && chapter.name) {
+          label += ' ' + chapter.name.replace(/\s+/g, ' ');
+        }
+        await translateOne(chapter);
       } catch (error) {
         if (
           signal?.aborted ||
@@ -109,8 +115,16 @@ export const translateNovel = async (
         ) {
           throw error;
         }
-        failed++;
-        firstFailure ??= `#${chapterId} ${error instanceof Error ? error.message : String(error)}`;
+        if (
+          novel.pluginId === 'local' &&
+          error instanceof NoTranslatableTextError
+        ) {
+          skipped++;
+        } else {
+          failures.push(
+            `${label} — ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       }
       completed++;
       setMeta(meta => ({
@@ -126,17 +140,18 @@ export const translateNovel = async (
   const workers =
     (translateSettings.translateProvider ?? 'gtx') === 'gtx' ? 1 : 4;
   await Promise.all(Array.from({ length: Math.min(workers, total) }, work));
-  if (failed) {
-    throw new Error(
-      `${failed} of ${total} translations failed. ${firstFailure}`,
-    );
-  }
-
-  const summary = getString('translation.summary', {
-    translated: total - cached - skipped,
-    cached,
-    skipped,
-  });
+  const summary = getString(
+    novel.pluginId === 'local' || failures.length
+      ? 'bookSources.translationCounts'
+      : 'translation.summary',
+    {
+      translated: total - cached - skipped - failures.length,
+      cached,
+      skipped,
+      failed: failures.length,
+    },
+  );
+  if (failures.length) throw new Error([summary, ...failures].join('\n'));
   setMeta(meta => ({
     ...meta,
     progress: 1,

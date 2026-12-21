@@ -1,8 +1,9 @@
 import { sanitizeTranslationHtml, translationAttributes } from './chapterHtml';
 import * as cheerio from 'cheerio';
-import type {
-  ProviderId,
-  TranslationRequestOptions,
+import {
+  NoTranslatableTextError,
+  type ProviderId,
+  type TranslationRequestOptions,
 } from '@services/translate/types';
 import { GtxProvider } from '@services/translate/providers/gtxProvider';
 import { GoogleProvider } from '@services/translate/providers/googleProvider';
@@ -113,6 +114,9 @@ export const translateHtml = async (
   targetLang: string,
   providerConfig?: TranslateProviderConfig,
 ): Promise<string> => {
+  if (!html.trim() && providerConfig?.localBook && targetLang.trim()) {
+    throw new NoTranslatableTextError('No translatable chapter text');
+  }
   if (!html.trim() || !targetLang.trim()) {
     throw new Error('Missing chapter text or target language');
   }
@@ -138,7 +142,9 @@ export const translateHtml = async (
     'original-text translated-text',
   );
   const items = collectParagraphs($);
-  if (!items.length) throw new Error('No translatable chapter text');
+  if (!items.length) {
+    throw new NoTranslatableTextError('No translatable chapter text');
+  }
   const texts = items.map(item => item.text);
   const translated = await translateTexts(texts, targetLang, providerConfig);
   if (translated.every((part, i) => part.trim() === texts[i])) {

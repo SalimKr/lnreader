@@ -1,4 +1,6 @@
 import { getProviderConfig } from './providerConfig';
+import { NoTranslatableTextError } from './types';
+import { chapterCheckpoints } from './chapterCheckpoints';
 import type { TranslateSettings } from '@hooks/persisted/useTranslateSettings';
 import { getString } from '@i18n/translations';
 import { throwIfOffline } from '@services/backgroundTasks/connectivity';
@@ -33,11 +35,16 @@ export async function translateForStorage(
   onStatus: (message: string) => void,
 ) {
   const { language: target, provider: providerId } = key;
+  const checkpoints =
+    key.pluginId === 'local' && providerId === 'gtx'
+      ? chapterCheckpoints(key)
+      : undefined;
   let lastProgress = Date.now();
   let inCooldown = false;
   const config: TranslateProviderConfig = {
     ...(await getProviderConfig(providerId, settings, signal)),
     localBook: key.pluginId === 'local',
+    resumeChunk: checkpoints?.resume,
     // Successful batches count as progress even if one large chapter takes
     // longer than the worker stall timeout. Avoid a notification per request.
     onChunkComplete: () => {
@@ -65,6 +72,7 @@ export async function translateForStorage(
       try {
         result = await translateHtml(html, target, config);
       } catch (error) {
+        if (error instanceof NoTranslatableTextError) throw error;
         if (!signal?.aborted && !(error instanceof GtxCooldownError)) {
           await throwIfOffline();
         }
@@ -76,6 +84,7 @@ export async function translateForStorage(
       }
       if (signal?.aborted) throw new Error('Translation cancelled');
       await saveTranslationToCache(key, result);
+      await checkpoints?.clear();
       return;
     }
   } finally {

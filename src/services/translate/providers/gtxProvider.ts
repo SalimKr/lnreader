@@ -67,8 +67,14 @@ export const GtxProvider: TranslationProvider = {
   translateBatch: async (texts, targetLang, _apiKey, _extra, options) => {
     return translateParagraphs(texts, MAX_CHARS_PER_BATCH, async parts => {
       const results: string[] = [];
-      for (const chunk of buildChunks(parts, MAX_CHARS_PER_BATCH)) {
-        const translated = await translateChunk(chunk, targetLang, options);
+      const chunks = Array.from(buildChunks(parts, MAX_CHARS_PER_BATCH));
+      for (const [index, chunk] of chunks.entries()) {
+        if (options?.signal?.aborted) throw new Error('Translation cancelled');
+        const translate = () => translateChunk(chunk, targetLang, options);
+        const translated =
+          chunks.length > 1 && options?.resumeChunk
+            ? await options.resumeChunk(index, chunk, translate)
+            : await translate();
         results.push(...translated);
         options?.onChunkComplete?.();
       }
