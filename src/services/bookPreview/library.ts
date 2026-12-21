@@ -8,8 +8,8 @@ import {
   originalDirectory,
   verifyImport,
 } from '@services/books/library';
-export { verifyImport } from '@services/books/library';
 import { bundled, parsePackage, updateUrl, type Adapter } from './adapter';
+export { verifyImport };
 
 const sourceKey = 'preview.source.z-library';
 const lastKey = 'preview.book.last';
