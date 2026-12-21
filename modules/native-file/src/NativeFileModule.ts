@@ -17,6 +17,7 @@ export type FileCopyResult = {
 };
 
 type NativeFileModule = {
+  translateDescription?(text: string, target: string): Promise<string>;
   bookPreview?(path: string, fields: Record<string, string>): Promise<string>;
   DocumentDirectoryPath: string;
   ExternalDirectoryPath: string;

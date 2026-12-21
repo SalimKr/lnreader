@@ -111,7 +111,8 @@ jobs:
   emulator:
     needs: android
     if: >-
-      !cancelled() && github.repository == 'SalimKr/lnreader' &&
+      !cancelled() && contains(github.event.head_commit.message, '[run emulator]') &&
+      github.repository == 'SalimKr/lnreader' &&
       github.ref == 'refs/heads/feature/book-sources' &&
       (needs.android.result == 'success' || needs.android.result == 'skipped')
     runs-on: ubuntu-24.04

@@ -1,4 +1,17 @@
 {
+  "bookSources": {
+    "retryDescription": "Google Free is temporarily unavailable. Retrying at %{time}.",
+    "languageUnavailable": "On-device translation could not identify or support this language.",
+    "deviceFailed": "On-device translation failed. Check Wi-Fi and available storage, then try again.",
+    "device": "Translate on device",
+    "modelNotice": "Google translates this description on your device. First use requires Wi-Fi to download language models (about 30 MB each). Machine translations can contain errors.",
+    "translateGoogle": "Translate with Google",
+    "preparing": "Preparing on-device translation…",
+    "notice": "Google Translate attribution and disclaimer",
+    "translationCounts": "Translated %{translated} · Cached %{cached} · Skipped %{skipped} · Failed %{failed}",
+    "invalidEpub": "Missing or invalid EPUB content",
+    "importFailures": "%{failed} of %{total} EPUB imports failed. %{details}"
+  },
   "bookPreview": {
     "title": "Book sources",
     "provider": "Z-Library · Adapter v%{version}",

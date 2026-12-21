@@ -278,6 +278,7 @@ const NovelInfoHeader = ({
           <>
             <NovelSummary
               key={novel.id}
+              isLocal={!!novel.isLocal}
               summary={novel.summary ?? ''}
               isExpanded={!novel.inLibrary}
               theme={theme}

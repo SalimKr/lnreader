@@ -422,6 +422,18 @@ class NativeFileModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("NativeFile")
 
+        AsyncFunction("translateDescription") { text: String, target: String, promise: Promise ->
+            coroutineScope.launch {
+                try {
+                    promise.resolve(BookDescriptionTranslator.translate(text, target))
+                } catch (_: IllegalArgumentException) {
+                    promise.reject("UNSUPPORTED_LANGUAGE", "Unsupported language", null)
+                } catch (_: Exception) {
+                    promise.reject("MODEL_UNAVAILABLE", "Translation model unavailable", null)
+                }
+            }
+        }
+
         AsyncFunction("bookPreview") { path: String, fields: Map<String, String>, promise: Promise ->
             coroutineScope.launch {
                 try {

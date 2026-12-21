@@ -3,6 +3,17 @@
  */
 
 export interface StringMap {
+  'bookSources.retryDescription': 'string';
+  'bookSources.languageUnavailable': 'string';
+  'bookSources.deviceFailed': 'string';
+  'bookSources.device': 'string';
+  'bookSources.modelNotice': 'string';
+  'bookSources.translateGoogle': 'string';
+  'bookSources.preparing': 'string';
+  'bookSources.notice': 'string';
+  'bookSources.translationCounts': 'string';
+  'bookSources.invalidEpub': 'string';
+  'bookSources.importFailures': 'string';
   'bookPreview.title': 'string';
   'bookPreview.provider': 'string';
   'bookPreview.update': 'string';

@@ -17,7 +17,10 @@ interface Cooldown {
 }
 
 export class GtxCooldownError extends Error {
-  constructor(readonly retryAt: number) {
+  constructor(
+    readonly retryAt: number,
+    readonly alreadyWaiting = false,
+  ) {
     super(`Google Free is paused until ${new Date(retryAt).toLocaleString()}`);
   }
 }
@@ -125,7 +128,16 @@ export class GtxQueue {
         }
         return await subscribe(job, signal);
       } catch (error) {
-        if (signal?.aborted || attempt >= MAX_ATTEMPTS) throw error;
+        if (signal?.aborted) throw error;
+        // Waiting for another caller's cooldown does not spend a network retry.
+        if (
+          error instanceof GtxCooldownError &&
+          error.alreadyWaiting &&
+          onCooldown
+        ) {
+          attempt--;
+        }
+        if (attempt >= MAX_ATTEMPTS) throw error;
         if (error instanceof GtxCooldownError && onCooldown) {
           // A long server-directed wait is progress, not a dead worker.
           do {
@@ -149,7 +161,7 @@ export class GtxQueue {
     await waitUntil(this.nextStart, signal);
     if (signal.aborted) throw cancelled();
     const { until } = this.readCooldown();
-    if (until > Date.now()) throw new GtxCooldownError(until);
+    if (until > Date.now()) throw new GtxCooldownError(until, true);
 
     // Resume cautiously after a server restriction, including after restart.
     if (this.cooldown.strikes) this.gap = RECOVERY_GAP_MS;
