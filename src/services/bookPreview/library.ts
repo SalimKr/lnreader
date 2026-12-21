@@ -1,10 +1,14 @@
-import { getAllNovelChapters } from '@database/queries/ChapterQueries';
 import { getNovelById } from '@database/queries/NovelQueries';
 import NativeFile from '@modules/native-file';
 import { epub } from '@modules/nitro-epub';
 import { importEpub } from '@services/epub/import';
 import { MMKVStorage } from '@utils/mmkv/mmkv';
-import { NOVEL_STORAGE } from '@utils/Storages';
+import {
+  existingBook,
+  originalDirectory,
+  verifyImport,
+} from '@services/books/library';
+export { verifyImport } from '@services/books/library';
 import { bundled, parsePackage, updateUrl, type Adapter } from './adapter';
 
 const sourceKey = 'preview.source.z-library';
@@ -76,56 +80,25 @@ async function createControl(dir: string) {
   }
 }
 
-export async function verifyImport(id: number) {
-  const book = getNovelById(id);
-  if (!book?.isLocal || !book.inLibrary) throw new Error('import');
-  const [chapter] = await getAllNovelChapters(id);
-  if (
-    !chapter?.isDownloaded ||
-    !(
-      await NativeFile.readFile(
-        `${NOVEL_STORAGE}/local/${id}/${chapter.id}/index.html`,
-      )
-    ).trim()
-  ) {
-    throw new Error('import');
-  }
-  return book;
-}
-
 // Keep the preview's foreground transfers serialized independently of translation.
 // The durable WorkManager download queue belongs to Phase 2.
 let tail = Promise.resolve();
 export function enqueueBook(acquire?: () => Promise<string>) {
   const result = tail.then(async () => {
-    const dir = NativeFile.DocumentDirectoryPath + '/book-originals';
+    const dir = originalDirectory();
     await NativeFile.mkdir(dir);
     const file = acquire ? await acquire() : await createControl(dir);
-    const key = 'preview.book.' + file.split('/').pop();
-    const existing = MMKVStorage.getNumber(key);
-    if (existing && getNovelById(existing)?.inLibrary) {
-      const book = await verifyImport(existing);
-      MMKVStorage.set(lastKey, existing);
-      return book;
-    }
-    const stage =
-      NativeFile.ExternalCachesDirectoryPath + '/book-preview-' + Date.now();
     try {
-      await NativeFile.mkdir(stage);
-      const id = await importEpub(
-        { uri: file, filename: 'book.epub' },
-        () => {},
-        stage,
-      );
-      if (!id) throw new Error('import');
-      const book = await verifyImport(id);
-      MMKVStorage.set(key, id);
-      MMKVStorage.set(lastKey, id);
+      const existing = await existingBook(file);
+      const book =
+        existing ??
+        (await verifyImport(
+          await importEpub({ uri: file, filename: 'book.epub' }, () => {}),
+        ));
+      MMKVStorage.set(lastKey, book.id);
       return book;
     } catch {
       throw new Error('import');
-    } finally {
-      await NativeFile.unlink(stage).catch(() => {});
     }
   });
   tail = result.then(

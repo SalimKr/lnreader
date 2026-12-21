@@ -3,11 +3,8 @@ package expo.modules.nativefile
 import android.webkit.CookieManager
 import java.io.File
 import java.io.IOException
-import java.io.InputStream
 import java.net.InetAddress
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipFile
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -118,43 +115,14 @@ internal object BookPreviewTransport {
                     checkStatus(response)
                     val body = response.body ?: throw Failure("invalid")
                     if (body.contentType()?.type == "text") throw Failure("invalid")
-                    return save(body.byteStream(), directory)
+                    return try {
+                        EpubOriginals.save(body.byteStream(), directory, fromDownload = true)
+                    } catch (_: EpubOriginals.Invalid) {
+                        throw Failure("invalid")
+                    }
                 }
             }
         }
         throw Failure("invalid")
-    }
-
-    private fun save(input: InputStream, directory: File): String {
-        directory.mkdirs()
-        val temp = File.createTempFile("book-", ".part", directory)
-        try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            java.security.DigestInputStream(input, digest).use { stream ->
-                temp.outputStream().use { stream.copyTo(it) }
-            }
-            try {
-                ZipFile(temp).use { zip ->
-                    val mime = zip.getEntry("mimetype") ?: throw Failure("invalid")
-                    if (mime.size != 20L || zip.getInputStream(mime).bufferedReader().use { it.readText() } !=
-                        "application/epub+zip" || zip.getEntry("META-INF/container.xml") == null)
-                        throw Failure("invalid")
-                    var remaining = directory.usableSpace / 2
-                    for (entry in zip.entries()) {
-                        if (entry.size < 0 || entry.size > remaining || entry.name.startsWith("/") ||
-                            ".." in entry.name.replace('\\', '/').split('/')) throw Failure("invalid")
-                        remaining -= entry.size
-                    }
-                }
-            } catch (_: java.util.zip.ZipException) {
-                throw Failure("invalid")
-            }
-            val id = digest.digest().joinToString("") { "%02x".format(it) }
-            val original = File(directory, "$id.epub")
-            if (!original.exists() && !temp.renameTo(original)) throw IOException()
-            return original.absolutePath
-        } finally {
-            temp.delete()
-        }
     }
 }

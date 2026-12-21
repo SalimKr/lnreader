@@ -422,6 +422,28 @@ class NativeFileModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("NativeFile")
 
+        AsyncFunction("preserveEpub") { uri: String, promise: Promise ->
+            coroutineScope.launch {
+                try {
+                    val root = reactContext?.filesDir ?: throw IOException()
+                    val directory = File(root, "book-originals")
+                    val existing = localFileOrNull(uri)
+                    if (existing != null && existing.parentFile == directory && existing.isFile &&
+                        existing.name.matches(Regex("[0-9a-f]{64}[.]epub"))) {
+                        promise.resolve(existing.absolutePath)
+                    } else {
+                        promise.resolve(getInputStream(uri).use {
+                            EpubOriginals.save(it, directory, fromDownload = false)
+                        })
+                    }
+                } catch (_: EpubOriginals.Invalid) {
+                    promise.reject("INVALID_EPUB", "Invalid EPUB", null)
+                } catch (_: Exception) {
+                    promise.reject("EPUB_STORAGE", "Could not preserve EPUB", null)
+                }
+            }
+        }
+
         AsyncFunction("translateDescription") { text: String, target: String, promise: Promise ->
             coroutineScope.launch {
                 try {

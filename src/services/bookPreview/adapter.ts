@@ -1,4 +1,7 @@
-// Phase 0 uses a declarative source package. No downloaded code, origins or headers.
+import type { BookSource } from '@services/books/source';
+import { plainDescription } from '@services/epub/description';
+
+// The source package is declarative. No downloaded code, origins or headers.
 export const origin = 'https://z-lib.gd';
 export const updateUrl =
   'https://raw.githubusercontent.com/SalimKr/lnreader/feature/book-sources/book-adapters/z-library.json';
@@ -96,10 +99,7 @@ function edition(
   }
   if (!item.title || !valid(item)) return;
   item.format = item.format.toLowerCase();
-  item.description = item.description
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  item.description = plainDescription(item.description);
   if (!/^https:\/\/[a-zA-Z0-9.-]+\//.test(item.cover)) item.cover = '';
   return item;
 }
@@ -140,7 +140,11 @@ export type RequestBook = (
   fields: Record<string, string>,
 ) => Promise<string>;
 export function makeSource(adapter: Adapter, request: RequestBook) {
+  const formats = ['epub'];
   return {
+    id: adapter.id,
+    version: adapter.version,
+    formats,
     async search(text: string, page = 1) {
       const { path, fields } = searchRequest(adapter, text, page);
       return parseResults(adapter, await request(path, fields));
@@ -156,8 +160,8 @@ export function makeSource(adapter: Adapter, request: RequestBook) {
       await request('/eapi/user/profile', {});
     },
     async download(item: Edition) {
-      if (item.format !== 'epub') throw new Error('invalid');
+      if (!formats.includes(item.format)) throw new Error('invalid');
       return request(detailPath(adapter, item) + '/file', {});
     },
-  };
+  } satisfies BookSource<Reference, Edition>;
 }

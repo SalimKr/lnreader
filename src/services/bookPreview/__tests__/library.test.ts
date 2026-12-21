@@ -24,6 +24,7 @@ jest.mock('@modules/native-file', () => ({
   default: {
     DocumentDirectoryPath: '/private',
     ExternalCachesDirectoryPath: '/cache',
+    exists: jest.fn(async () => false),
     mkdir: jest.fn(),
     unlink: jest.fn(async () => {}),
     readFile: jest.fn(async () => '<p>Text</p>'),
@@ -34,13 +35,22 @@ jest.mock('@database/queries/ChapterQueries', () => ({
   getAllNovelChapters: async () => [{ id: 7, isDownloaded: true }],
 }));
 jest.mock('@database/queries/NovelQueries', () => ({
-  getNovelById: (id: number) => ({ id, inLibrary: true, isLocal: true }),
+  getNovelById: (id: number) => ({
+    id,
+    inLibrary: true,
+    isLocal: true,
+    pluginId: 'local',
+    path: '/books/local/' + id,
+  }),
 }));
 
 beforeEach(() => {
   mockEntries.clear();
   jest.clearAllMocks();
-  jest.mocked(importEpub).mockResolvedValue(5);
+  jest.mocked(importEpub).mockImplementation(async ({ uri }) => {
+    mockEntries.set('preview.book.' + uri.split('/').pop(), 5);
+    return 5;
+  });
 });
 
 it('does not start a second job while acquiring the first, and preserves IDs on duplicate import', async () => {
@@ -58,9 +68,6 @@ it('does not start a second job while acquiring the first, and preserves IDs on 
   expect(events).toEqual([1, 2, 1, 2]);
   expect(a.id).toBe(b.id);
   expect(importEpub).toHaveBeenCalledTimes(1);
-  expect(NativeFile.unlink).toHaveBeenCalledWith(
-    expect.stringContaining('/cache/book-preview-'),
-  );
   expect(NativeFile.readFile).toHaveBeenCalledWith(
     '/books/local/5/7/index.html',
   );
@@ -73,7 +80,7 @@ it('unblocks the queue after failure and refuses false import successes', async 
     }),
   ).rejects.toThrow('denied');
   expect(importEpub).not.toHaveBeenCalled();
-  jest.mocked(importEpub).mockResolvedValueOnce(undefined);
+  jest.mocked(importEpub).mockRejectedValueOnce(new Error('invalid'));
   await expect(enqueueBook(async () => '/private/f.epub')).rejects.toThrow(
     'import',
   );

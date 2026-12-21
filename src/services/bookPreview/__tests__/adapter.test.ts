@@ -7,6 +7,7 @@ import {
 } from '../adapter';
 import published from '../../../../book-adapters/z-library.json';
 import arabic from '@i18n/bookPreview.ar.json';
+import bookStrings from '@i18n/bookSources.ar.json';
 import english from '@i18n/languages/en/strings.json';
 
 const row = {
@@ -22,6 +23,15 @@ const listing = {
 };
 
 describe('book adapter', () => {
+  it('provides Arabic UI text with all substitution fields', () => {
+    expect(Object.keys(bookStrings).sort()).toEqual(
+      Object.keys(english.bookSources).sort(),
+    );
+    const fields = (s: string) => (s.match(/%\{\w+\}/g) ?? []).sort();
+    for (const k of Object.keys(bookStrings) as (keyof typeof bookStrings)[]) {
+      expect(fields(bookStrings[k])).toEqual(fields(english.bookSources[k]));
+    }
+  });
   it('loads a newer data package on the same host without executing it', () => {
     const updated = parsePackage(
       JSON.stringify(published),

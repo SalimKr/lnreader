@@ -1,11 +1,15 @@
 import dayjs from 'dayjs';
-import {
-  updateNovelCategoryById,
-  updateNovelInfo,
-} from '@database/queries/NovelQueries';
-import { LOCAL_PLUGIN_ID } from '@plugins/pluginManager';
+import { getNovelByPath } from '@database/queries/NovelQueries';
 import { getString } from '@i18n/translations';
-import { NOVEL_STORAGE } from '@utils/Storages';
+import { MMKVStorage } from '@utils/mmkv/mmkv';
+import {
+  bookFolder,
+  existingBook,
+  originalDirectory,
+  originalKey,
+} from '@services/books/library';
+import { plainDescription } from './description';
+import { copyAssets, epubPath } from './assets';
 import { dbManager } from '@database/db';
 import { novelSchema, chapterSchema } from '@database/schema';
 import type {
@@ -16,199 +20,168 @@ import type {
 import NativeFile from '@modules/native-file';
 import NativeZipArchive from '@modules/native-zip-archive';
 import { epub } from '@modules/nitro-epub';
-import { showToast } from '@utils/showToast';
 import { createImportProgressReporter } from './importProgress';
 
-const decodePath = (path: string) => {
-  try {
-    return decodeURI(path);
-  } catch {
-    return path;
-  }
-};
+let sequence = 0;
+let tail = Promise.resolve();
 
-const insertLocalNovel = async (
-  name: string,
-  path: string,
-  cover?: string,
-  author?: string,
-  artist?: string,
-  summary?: string,
-) => {
-  const { insertId } = await dbManager.write(async tx => {
-    return tx
-      .insert(novelSchema)
-      .values({ name, path, pluginId: 'local', inLibrary: true, isLocal: true })
-      .run();
-  });
-
-  if (insertId !== undefined && insertId >= 0) {
-    await updateNovelCategoryById(insertId, [2]);
-    const novelDir = NOVEL_STORAGE + '/local/' + insertId;
-    await NativeFile.mkdir(novelDir);
-    const newCoverPath = `file://${novelDir}/${cover?.split(/[/\\]/).pop()}`;
-
-    if (cover) {
-      const decodedPath = decodePath(cover);
-      if (await NativeFile.exists(decodedPath)) {
-        await NativeFile.moveFile(decodedPath, newCoverPath);
+// The Android document picker and source downloads share a content-addressed
+// original. Keep copies of picker files on platforms without the native helper.
+async function preserve(uri: string, token: string) {
+  if (NativeFile.preserveEpub) {
+    try {
+      return await NativeFile.preserveEpub(uri);
+    } catch (error) {
+      if ((error as { code?: string }).code === 'INVALID_EPUB') {
+        throw new Error(getString('bookSources.invalidEpub'));
       }
+      throw error;
     }
-    await updateNovelInfo({
-      id: insertId,
-      pluginId: LOCAL_PLUGIN_ID,
-      author: author,
-      artist: artist,
-      summary: summary,
-      path: NOVEL_STORAGE + '/local/' + insertId,
-      cover: newCoverPath,
-      name: name,
-      inLibrary: true,
-      isLocal: true,
-      totalPages: 0,
-    });
-    return insertId;
   }
-  throw new Error(getString('advancedSettingsScreen.novelInsertFailed'));
-};
+  const dir = originalDirectory();
+  await NativeFile.mkdir(dir);
+  const file = dir + '/' + token + '.epub';
+  await NativeFile.copyFile(uri, file);
+  return file;
+}
 
-const insertLocalChapter = async (
-  novelId: number,
-  fakeId: number,
-  name: string,
-  path: string,
-  releaseTime: string,
-) => {
-  const { insertId } = await dbManager.write(async tx => {
-    return tx
-      .insert(chapterSchema)
-      .values({
-        novelId,
-        name,
-        path: NOVEL_STORAGE + '/local/' + novelId + '/' + fakeId,
-        releaseTime,
-        position: fakeId,
-        isDownloaded: true,
-      })
-      .run();
+async function discardPending(id: number, pending: string) {
+  const removed = await dbManager.writeRaw(async tx => {
+    const owned = await tx.execute(
+      "SELECT id FROM Novel WHERE id=? AND path=? AND pluginId='local' AND isLocal=1 AND inLibrary=0",
+      [id, pending],
+    );
+    if (!owned.rows?.length) return false;
+    await tx.execute('DELETE FROM Chapter WHERE novelId=?', [id]);
+    await tx.execute('DELETE FROM Novel WHERE id=?', [id]);
+    return true;
   });
+  if (removed) await NativeFile.unlink(bookFolder(id)).catch(() => {});
+}
 
-  if (insertId !== undefined && insertId >= 0) {
-    let chapterText: string = '';
-    chapterText = await NativeFile.readFile(decodePath(path));
-    if (!chapterText) {
-      return [];
-    }
-    const novelDir = `${NOVEL_STORAGE}/local/${novelId}`;
-    chapterText = chapterText.replace(
-      /[=](?<= href=| src=)(["'])([^]*?)\1/g,
-      (_, __, $2: string) => {
-        return `="file://${novelDir}/${$2.split(/[/\\]/).pop()}"`;
-      },
-    );
-    await NativeFile.mkdir(novelDir + '/' + insertId);
-    await NativeFile.writeFile(
-      `${novelDir}/${insertId}/index.html`,
-      chapterText,
-    );
-    return;
-  }
-  throw new Error(getString('advancedSettingsScreen.chapterInsertFailed'));
-};
-
-export const importEpub = async (
+async function importOne(
   { uri, filename }: EpubImportFile,
   setMeta: TaskProgressUpdater,
-  previewDirectory?: string,
-) => {
-  setMeta(meta => ({
-    ...meta,
-    isRunning: true,
-    progress: 0,
-  }));
-
-  const cache = previewDirectory ?? NativeFile.ExternalCachesDirectoryPath;
-  const epubFilePath = cache + '/novel.epub';
-  const epubDirPath = cache + '/epub';
-
+): Promise<number> {
+  setMeta(meta => ({ ...meta, isRunning: true, progress: 0 }));
+  const token = Date.now() + '-' + ++sequence;
+  const file = await preserve(uri, token);
+  const existing = await existingBook(file);
+  if (existing) return existing.id;
+  const key = originalKey(file);
+  const pending = 'epub-pending/' + key;
+  const stale = getNovelByPath(pending, 'local');
+  if (stale?.isLocal && !stale.inLibrary) {
+    await discardPending(stale.id, pending);
+  }
+  const root = NativeFile.ExternalCachesDirectoryPath + '/epub-' + token;
+  let ownedId: number | undefined;
   try {
-    if (await NativeFile.exists(epubDirPath)) {
-      await NativeFile.unlink(epubDirPath);
+    await NativeFile.mkdir(root);
+    await NativeZipArchive.unzip(file, root);
+    const novel = await epub.parseNovelAndChapters(root);
+    if (!novel.chapters?.length) {
+      throw new Error(getString('bookSources.invalidEpub'));
     }
-    await NativeFile.mkdir(epubDirPath);
-    await NativeFile.copyFile(uri, epubFilePath);
-    await NativeZipArchive.unzip(epubFilePath, epubDirPath);
-
-    const novel = await epub.parseNovelAndChapters(epubDirPath);
-    if (previewDirectory && !novel.chapters?.length) {
-      throw new Error('Empty EPUB');
-    }
-    if (!novel.name) {
-      novel.name = filename.replace('.epub', '') || 'Untitled';
-    }
-    const novelId = await insertLocalNovel(
-      novel.name,
-      epubDirPath + novel.name, // temporary
-      novel.cover || '',
-      novel.author || '',
-      novel.artist || '',
-      novel.summary || '',
+    const { insertId: id } = await dbManager.write(async tx =>
+      tx
+        .insert(novelSchema)
+        .values({
+          pluginId: 'local',
+          isLocal: true,
+          inLibrary: false,
+          path: pending,
+          name:
+            novel.name?.trim() || filename.replace(/\.epub$/i, '') || filename,
+          author: novel.author || '',
+          artist: novel.artist || '',
+          summary: plainDescription(novel.summary || ''),
+        })
+        .run(),
     );
-    const now = dayjs().toISOString();
-    if (novel.chapters) {
-      const reportProgress = createImportProgressReporter(setMeta);
-      for (let i = 0; i < novel.chapters?.length; i++) {
-        const chapter = novel.chapters[i];
-        if (!chapter.name) {
-          chapter.name = chapter.path.split(/[/\\]/).pop() || 'unknown';
-        }
-
-        await insertLocalChapter(novelId, i, chapter.name, chapter.path, now);
-        reportProgress(i + 1, novel.chapters.length, chapter.name);
-      }
+    if (!id) {
+      throw new Error(getString('advancedSettingsScreen.novelInsertFailed'));
     }
-    const novelDir = NOVEL_STORAGE + '/local/' + novelId;
-
+    ownedId = id;
+    const folder = bookFolder(id);
+    await NativeFile.mkdir(folder);
     setMeta(meta => ({
       ...meta,
       progressText: getString('advancedSettingsScreen.importStaticFiles'),
     }));
-
-    for (const filePath of novel.imagePaths) {
-      const decodedPath = decodePath(filePath);
-
-      if (await NativeFile.exists(decodedPath)) {
-        await NativeFile.moveFile(
-          decodedPath,
-          novelDir + '/' + filePath.split(/[/\\]/).pop(),
+    const assets = await copyAssets(root, folder, [
+      ...novel.imagePaths,
+      ...novel.cssPaths,
+      novel.cover || '',
+    ]);
+    const cover = assets.uri(novel.cover || '');
+    const report = createImportProgressReporter(setMeta);
+    const releaseTime = dayjs().toISOString();
+    for (const [position, chapter] of novel.chapters.entries()) {
+      const path = epubPath(root, chapter.path);
+      const text = await NativeFile.readFile(path);
+      const name =
+        chapter.name?.trim() || path.slice(path.lastIndexOf('/') + 1);
+      const { insertId } = await dbManager.write(async tx =>
+        tx
+          .insert(chapterSchema)
+          .values({
+            novelId: id,
+            name,
+            path: folder + '/' + position,
+            position,
+            releaseTime,
+            isDownloaded: true,
+          })
+          .run(),
+      );
+      if (!insertId) {
+        throw new Error(
+          getString('advancedSettingsScreen.chapterInsertFailed'),
         );
       }
+      const dest = folder + '/' + insertId;
+      await NativeFile.mkdir(dest);
+      await NativeFile.writeFile(
+        dest + '/index.html',
+        text.trim() ? assets.link(chapter.path, text) : '<p></p>',
+      );
+      report(position + 1, novel.chapters.length, name);
     }
-
-    for (const filePath of novel.cssPaths) {
-      const decodedPath = decodePath(filePath);
-      if (await NativeFile.exists(decodedPath)) {
-        await NativeFile.moveFile(
-          decodedPath,
-          novelDir + '/' + filePath.split(/[/\\]/).pop(),
-        );
-      }
-    }
-    if (previewDirectory) return novelId;
+    await NativeFile.writeFile(folder + '/.original', key);
+    MMKVStorage.set(key, id);
+    // Publish the finished book and Local category together, without holding a
+    // database transaction across native file I/O.
+    await dbManager.writeRaw(async tx => {
+      await tx.execute(
+        'INSERT INTO NovelCategory (novelId,categoryId) VALUES (?,2)',
+        [id],
+      );
+      await tx.execute(
+        'UPDATE Novel SET path=?,cover=?,inLibrary=1 WHERE id=?',
+        [folder, cover, id],
+      );
+    });
+    return id;
   } catch (error) {
-    if (previewDirectory) throw error;
-    showToast(
-      getString('advancedSettingsScreen.importFailed'),
-      (error as Error).message,
-    );
+    if (ownedId) {
+      await discardPending(ownedId, pending);
+    }
+    throw error;
+  } finally {
+    await NativeFile.unlink(root).catch(() => {});
   }
+}
 
-  setMeta(meta => ({
-    ...meta,
-    progress: 1,
-    isRunning: false,
-  }));
-};
+// Serialize imports from both entry points, independently of the translation queue.
+export function importEpub(file: EpubImportFile, setMeta: TaskProgressUpdater) {
+  const result = tail.then(() => importOne(file, setMeta));
+  tail = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+}
 
 export const importEpubBatch = async (
   { files }: { files: EpubImportFile[] },
@@ -265,9 +238,11 @@ export const importEpubBatch = async (
 
   if (failures.length) {
     throw new Error(
-      `${failures.length} of ${
-        files.length
-      } EPUB imports failed: ${failures.join('; ')}`,
+      getString('bookSources.importFailures', {
+        failed: failures.length,
+        total: files.length,
+        details: failures.join(' · '),
+      }),
     );
   }
 };
