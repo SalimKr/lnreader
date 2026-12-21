@@ -1,0 +1,25 @@
+{
+  "api": 1,
+  "id": "z-library",
+  "version": 2,
+  "search": "/eapi/book/search",
+  "popular": "/eapi/book/most-popular",
+  "details": "/eapi/book/{id}/{hash}",
+  "queryField": "message",
+  "results": "books",
+  "detail": "book",
+  "pageSize": 25,
+  "fields": {
+    "title": "title",
+    "author": "author",
+    "format": "extension",
+    "language": "language",
+    "edition": "edition",
+    "publisher": "publisher",
+    "year": "year",
+    "size": "filesizeString",
+    "cover": "cover",
+    "description": "description",
+    "identifier": "identifier"
+  }
+}

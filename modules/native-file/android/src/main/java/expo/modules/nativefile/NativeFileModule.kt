@@ -422,6 +422,19 @@ class NativeFileModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("NativeFile")
 
+        AsyncFunction("bookPreview") { path: String, fields: Map<String, String>, promise: Promise ->
+            coroutineScope.launch {
+                try {
+                    val root = reactContext?.filesDir ?: throw IOException()
+                    promise.resolve(BookPreviewTransport.request(path, fields, File(root, "book-originals")))
+                } catch (error: BookPreviewTransport.Failure) {
+                    promise.reject("BOOK_" + error.reason.uppercase(), error.reason, null)
+                } catch (_: Exception) {
+                    promise.reject("BOOK_NETWORK", "network", null)
+                }
+            }
+        }
+
         OnCreate {
             val ctx = reactContext ?: return@OnCreate
             val cookieContainer = okHttpClient.cookieJar as CookieJarContainer

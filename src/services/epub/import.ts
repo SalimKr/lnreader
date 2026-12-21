@@ -119,6 +119,7 @@ const insertLocalChapter = async (
 export const importEpub = async (
   { uri, filename }: EpubImportFile,
   setMeta: TaskProgressUpdater,
+  previewDirectory?: string,
 ) => {
   setMeta(meta => ({
     ...meta,
@@ -126,8 +127,9 @@ export const importEpub = async (
     progress: 0,
   }));
 
-  const epubFilePath = NativeFile.ExternalCachesDirectoryPath + '/novel.epub';
-  const epubDirPath = NativeFile.ExternalCachesDirectoryPath + '/epub';
+  const cache = previewDirectory ?? NativeFile.ExternalCachesDirectoryPath;
+  const epubFilePath = cache + '/novel.epub';
+  const epubDirPath = cache + '/epub';
 
   try {
     if (await NativeFile.exists(epubDirPath)) {
@@ -138,6 +140,9 @@ export const importEpub = async (
     await NativeZipArchive.unzip(epubFilePath, epubDirPath);
 
     const novel = await epub.parseNovelAndChapters(epubDirPath);
+    if (previewDirectory && !novel.chapters?.length) {
+      throw new Error('Empty EPUB');
+    }
     if (!novel.name) {
       novel.name = filename.replace('.epub', '') || 'Untitled';
     }
@@ -189,7 +194,9 @@ export const importEpub = async (
         );
       }
     }
+    if (previewDirectory) return novelId;
   } catch (error) {
+    if (previewDirectory) throw error;
     showToast(
       getString('advancedSettingsScreen.importFailed'),
       (error as Error).message,
