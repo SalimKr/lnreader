@@ -3,6 +3,45 @@
  */
 
 export interface StringMap {
+  'bookPreview.title': 'string';
+  'bookPreview.provider': 'string';
+  'bookPreview.update': 'string';
+  'bookPreview.updated': 'string';
+  'bookPreview.latest': 'string';
+  'bookPreview.updateFailed': 'string';
+  'bookPreview.query': 'string';
+  'bookPreview.search': 'string';
+  'bookPreview.more': 'string';
+  'bookPreview.previous': 'string';
+  'bookPreview.popular': 'string';
+  'bookPreview.signIn': 'string';
+  'bookPreview.check': 'string';
+  'bookPreview.signedIn': 'string';
+  'bookPreview.close': 'string';
+  'bookPreview.sessionNote': 'string';
+  'bookPreview.sample': 'string';
+  'bookPreview.control': 'string';
+  'bookPreview.controlInfo': 'string';
+  'bookPreview.results': 'string';
+  'bookPreview.empty': 'string';
+  'bookPreview.wait': 'string';
+  'bookPreview.importing': 'string';
+  'bookPreview.download': 'string';
+  'bookPreview.consent': 'string';
+  'bookPreview.unsupported': 'string';
+  'bookPreview.ready': 'string';
+  'bookPreview.open': 'string';
+  'bookPreview.back': 'string';
+  'bookPreview.unknown': 'string';
+  'bookPreview.network': 'string';
+  'bookPreview.auth': 'string';
+  'bookPreview.challenge': 'string';
+  'bookPreview.limit': 'string';
+  'bookPreview.invalid': 'string';
+  'bookPreview.unavailable': 'string';
+  'bookPreview.importFailed': 'string';
+  'bookPreview.preview': 'string';
+  'bookPreview.blocked': 'string';
   'aboutScreen.checkUpdates': 'string';
   'aboutScreen.checkingUpdates': 'string';
   'aboutScreen.downloadApk': 'string';

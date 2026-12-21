@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 import { TabView, type TabBarProps } from 'react-native-tab-view';
 
 import { useSearch } from '@hooks';
@@ -47,13 +47,22 @@ const BrowseScreen = ({ navigation }: BrowseScreenProps) => {
   const searchbarActions = useMemo(
     () =>
       [
+        ...(Platform.OS === 'android'
+          ? [
+              {
+                accessibilityLabel: getString('bookPreview.title'),
+                iconName: 'book-open-page-variant' as const,
+                onPress: () => navigation.navigate('BookPreview'),
+              },
+            ]
+          : []),
         {
           accessibilityLabel: getString('browseScreen.globalSearch'),
           iconName: 'book-search',
           onPress: openGlobalSearch,
         },
       ] as const,
-    [openGlobalSearch],
+    [navigation, openGlobalSearch],
   );
 
   const menuButtons = useMemo(

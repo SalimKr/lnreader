@@ -19,6 +19,7 @@ export type RootStackParamList = {
   BrowseMal: undefined;
   BrowseAL: undefined;
   BrowseSettings: undefined;
+  BookPreview: undefined;
   PluginDetails: { pluginId: string };
   GlobalSearchScreen: { searchText?: string };
   Migration: undefined;
@@ -137,6 +138,10 @@ export type BrowseMalScreenProps = NativeStackScreenProps<
 export type BrowseALScreenProps = NativeStackScreenProps<
   RootStackParamList,
   'BrowseAL'
+>;
+export type BookPreviewProps = NativeStackScreenProps<
+  RootStackParamList,
+  'BookPreview'
 >;
 export type BrowseSettingsScreenProp = NativeStackScreenProps<
   RootStackParamList,
