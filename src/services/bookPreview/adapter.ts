@@ -3,8 +3,6 @@ import { plainDescription } from '@services/epub/description';
 
 // The source package is declarative. No downloaded code, origins or headers.
 export const origin = 'https://z-lib.gd';
-export const updateUrl =
-  'https://raw.githubusercontent.com/SalimKr/lnreader/feature/book-sources/book-adapters/z-library.json';
 
 export const bundled = {
   api: 1,
@@ -68,6 +66,7 @@ export function parsePackage(data: string, minVersion: number): Adapter {
     !Object.hasOwn(Object.prototype, v);
   if (
     !pkg ||
+    Object.keys(pkg).some(k => k !== 'options' && !Object.hasOwn(bundled, k)) ||
     pkg.api !== bundled.api ||
     pkg.id !== bundled.id ||
     !Number.isSafeInteger(pkg.version) ||
@@ -89,7 +88,11 @@ export function parsePackage(data: string, minVersion: number): Adapter {
     throw new Error('package');
   }
   if (pkg.options !== undefined) {
-    if (!pkg.options || typeof pkg.options !== 'object') {
+    if (
+      !pkg.options ||
+      typeof pkg.options !== 'object' ||
+      Object.keys(pkg.options).length !== Object.keys(defaults).length
+    ) {
       throw new Error('package');
     }
     const options = pkg.options;

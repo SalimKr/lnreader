@@ -1,0 +1,26 @@
+{
+  "api": 1,
+  "sources": [
+    {
+      "id": "ebooksgratuits",
+      "version": 1,
+      "name": "Ebooks libres et gratuits",
+      "origin": "https://www.ebooksgratuits.com",
+      "sha256": "65729d9340e009c0404ad971943fcebf6fde836f7f7f4cb1b2f00156c482dd08"
+    },
+    {
+      "id": "unglue",
+      "version": 1,
+      "name": "Unglue.it",
+      "origin": "https://unglue.it",
+      "sha256": "13fa34a999cc1623bb9eafe517a5d751a4cd6661142a7032feffad1313aab178"
+    },
+    {
+      "id": "z-library",
+      "version": 3,
+      "name": "Z-Library",
+      "origin": "https://z-lib.gd",
+      "sha256": "83058b0145fee16304bb3798d48cb4996791643636fc04a8dc19c0afc97fea72"
+    }
+  ]
+}

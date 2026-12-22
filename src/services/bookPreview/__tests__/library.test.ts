@@ -9,6 +9,7 @@ import {
 import { bundled } from '../adapter';
 import { savedOriginal, rememberOriginal } from '../../books/library';
 import published from '../../../../book-adapters/z-library.json';
+import directory from '../../../../book-adapters/index.json';
 
 const mockEntries = new Map<string, unknown>();
 jest.mock('@utils/mmkv/mmkv', () => ({
@@ -127,13 +128,21 @@ it('keeps the last installed adapter when a later package is malformed or older'
   try {
     const response = (data: unknown) => ({
       ok: true,
-      text: async () => JSON.stringify(data),
+      text: async () => JSON.stringify(data, null, 2),
     });
     global.fetch = jest
       .fn()
+      .mockResolvedValueOnce(response(directory))
       .mockResolvedValueOnce(response(published))
       .mockResolvedValueOnce(response({}))
-      .mockResolvedValueOnce(response(bundled));
+      .mockResolvedValueOnce(
+        response({
+          api: 1,
+          sources: directory.sources.map(row =>
+            row.id === bundled.id ? { ...row, version: bundled.version } : row,
+          ),
+        }),
+      );
     await updateAdapter(bundled);
     expect(currentAdapter()).toEqual(published);
     await expect(updateAdapter(currentAdapter())).rejects.toThrow();

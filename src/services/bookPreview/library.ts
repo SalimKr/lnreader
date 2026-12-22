@@ -9,39 +9,32 @@ import {
   originalDirectory,
   verifyImport,
 } from '@services/books/library';
-import { bundled, parsePackage, updateUrl, type Adapter } from './adapter';
-export { verifyImport };
+import { bundled, type Adapter } from './adapter';
+import {
+  checkSources,
+  currentAdapter,
+  installations,
+  installSource,
+  switchVersion,
+} from '@services/books/repository';
+export { verifyImport, currentAdapter };
 
-const sourceKey = 'preview.source.z-library';
 const lastKey = 'preview.book.last';
 
-export function currentAdapter() {
-  try {
-    const data = MMKVStorage.getString(sourceKey);
-    if (data) return parsePackage(data, bundled.version);
-  } catch {
-    // The bundled adapter is also the recovery path for corrupt package data.
-  }
-  return bundled;
-}
-
 export async function updateAdapter(current: Adapter) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
-  try {
-    const response = await fetch(updateUrl, {
-      credentials: 'omit',
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error('package');
-    const data = await response.text();
-    const next = parsePackage(data, current.version);
-    if (next.version === current.version) return current;
-    MMKVStorage.set(sourceKey, data);
-    return next;
-  } finally {
-    clearTimeout(timer);
+  const listing = (await checkSources()).find(item => item.id === bundled.id);
+  if (!listing || listing.version < current.version) throw new Error('version');
+  if (listing.version === current.version) return current;
+  const installed = installations()[0];
+  if (
+    installed.previous?.version === listing.version &&
+    installed.current.version < listing.version
+  ) {
+    switchVersion(bundled.id);
+  } else {
+    await installSource(listing);
   }
+  return currentAdapter();
 }
 
 export function lastImport() {

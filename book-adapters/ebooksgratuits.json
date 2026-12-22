@@ -1,0 +1,8 @@
+{
+  "api": 1,
+  "id": "ebooksgratuits",
+  "version": 1,
+  "kind": "opds",
+  "name": "Ebooks libres et gratuits",
+  "url": "https://www.ebooksgratuits.com/opds/feed.php"
+}
