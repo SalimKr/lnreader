@@ -2,6 +2,11 @@ import { Fragment } from 'react';
 import { render, screen, fireEvent, waitFor } from '@test-utils';
 import NativeFile from '@modules/native-file';
 import BookPreview from '../BookPreview';
+import { savedOriginal, existingBook } from '@services/books/library';
+jest.mock('@services/books/library', () => ({
+  savedOriginal: jest.fn().mockResolvedValue(undefined),
+  existingBook: jest.fn(),
+}));
 const mockEnqueue = jest.fn().mockResolvedValue('queued');
 jest.mock('@services/backgroundTasks', () => ({
   backgroundTasks: { enqueueBook: (job: unknown) => mockEnqueue(job) },
@@ -48,6 +53,7 @@ const novel = {
 };
 function start() {
   request.mockReset();
+  mockEnqueue.mockClear();
   const navigate = jest.fn();
   render(
     <BookPreview navigation={{ navigate } as never} route={{} as never} />,
@@ -61,6 +67,10 @@ it('requires a deliberate download action and opens the verified local record', 
   request
     .mockResolvedValueOnce(JSON.stringify({ books: [novel] }))
     .mockResolvedValueOnce(JSON.stringify({ book: novel }));
+  fireEvent.changeText(
+    screen.getByLabelText('bookSources.searchHint'),
+    'Austen',
+  );
   fireEvent.press(screen.getByText('bookPreview.search'));
   fireEvent.press(await screen.findByText('Austen'));
   const download = await screen.findByText('bookPreview.download');
@@ -75,6 +85,7 @@ it('requires a deliberate download action and opens the verified local record', 
       title: 'Austen',
     }),
   );
+  fireEvent.press(screen.getByText('bookPreview.back'));
   fireEvent.press(await screen.findByText('bookPreview.open'));
   await waitFor(() =>
     expect(navigate).toHaveBeenCalledWith('ReaderStack', {
@@ -95,6 +106,51 @@ it('reports a login requirement without exposing private error details or retryi
   await screen.findByText('bookPreview.auth');
   expect(screen.queryByText(/private account/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the original search filters on subsequent pages and opens a saved edition without charging another download', async () => {
+  const navigate = start();
+  request
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        books: [novel],
+        pagination: { current: 1, total_pages: 2 },
+      }),
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        books: [novel],
+        pagination: { current: 2, total_pages: 2 },
+      }),
+    )
+    .mockResolvedValueOnce(JSON.stringify({ book: novel }));
+  fireEvent.changeText(
+    screen.getByLabelText('bookSources.searchHint'),
+    'Austen',
+  );
+  fireEvent.press(screen.getByText('bookSources.arabicFilter'));
+  fireEvent.press(screen.getByText('bookPreview.search'));
+  await screen.findByText('bookPreview.more');
+  fireEvent.press(screen.getByText('bookSources.englishFilter'));
+  fireEvent.press(screen.getByText('bookPreview.more'));
+  expect(request).toHaveBeenCalledTimes(2);
+  await screen.findByText('bookPreview.previous');
+  expect(screen.queryByText('bookPreview.more')).toBeNull();
+  expect(request.mock.calls[1][1]).toMatchObject({
+    page: '2',
+    'languages[]': 'arabic',
+    'extensions[]': 'epub',
+  });
+  jest.mocked(savedOriginal).mockResolvedValueOnce('/private/saved.epub');
+  jest
+    .mocked(existingBook)
+    .mockResolvedValueOnce({ id: 10 } as Awaited<
+      ReturnType<typeof existingBook>
+    >);
+  fireEvent.press(screen.getByText('Austen'));
+  fireEvent.press(await screen.findByText('bookSources.localEdition'));
+  await waitFor(() => expect(navigate).toHaveBeenCalled());
+  expect(mockEnqueue).not.toHaveBeenCalled();
 });
 
 it('opens an OPDS catalog, follows a relative link and queues a public edition without using the signed-in source', async () => {
