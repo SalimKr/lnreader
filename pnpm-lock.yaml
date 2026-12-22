@@ -163,7 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@lingo-reader/mobi-parser@0.4.7': 9219370877b8413a72bed634d62f3d92874505905377e54620521fc69f38a247
+  '@lingo-reader/mobi-parser@0.4.7': 536aa190860c025d486c00ae8818f91e068ca0173c00ec5fe0b11ba8d3fa255d
   '@op-engineering/op-sqlite@15.2.14': 75c76e3605cc5f831d62fa96bb8e08d9e7094e105bce4d06606c13c3a1bda47c
   expo-screen-capture@58.0.6: 96f3d05fa37b234ec0e7ea4995d2782f2a5aa88277d3b1b09fb48de4fb739916
 
@@ -179,7 +179,7 @@ importers:
         version: 3.7.3(react-dom@19.2.8(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.7(supports-color@9.4.0))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@9.4.0))(supports-color@9.4.0))(@types/react@19.3.0)(react@19.3.0)(supports-color@9.4.0))(react@19.3.0)
       '@lingo-reader/mobi-parser':
         specifier: 0.4.7
-        version: 0.4.7(patch_hash=9219370877b8413a72bed634d62f3d92874505905377e54620521fc69f38a247)
+        version: 0.4.7(patch_hash=536aa190860c025d486c00ae8818f91e068ca0173c00ec5fe0b11ba8d3fa255d)
       '@lodev09/react-native-true-sheet':
         specifier: 4.1.2
         version: 4.1.2(51031fa15f2661089ac02ecea282502f)
@@ -8607,7 +8607,7 @@ snapshots:
       react-dom: 19.2.8(react@19.3.0)
       react-native: 0.88.1(@babel/core@7.29.7(supports-color@9.4.0))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@9.4.0))(supports-color@9.4.0))(@types/react@19.3.0)(react@19.3.0)(supports-color@9.4.0)
 
-  '@lingo-reader/mobi-parser@0.4.7(patch_hash=9219370877b8413a72bed634d62f3d92874505905377e54620521fc69f38a247)':
+  '@lingo-reader/mobi-parser@0.4.7(patch_hash=536aa190860c025d486c00ae8818f91e068ca0173c00ec5fe0b11ba8d3fa255d)':
     dependencies:
       '@lingo-reader/shared': 0.4.7
       fflate: 0.8.4

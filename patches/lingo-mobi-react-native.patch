@@ -16,6 +16,28 @@ diff --git a/dist/index.browser.mjs b/dist/index.browser.mjs
 +      const boundary = this.exth?.boundary ?? 4294967295;
        if (boundary < 4294967295) {
          try {
+@@ -747,9 +748,9 @@
+   }
+   getCoverImage() {
+-    const exth = this.exth;
+-    const coverOffset = Number(exth.coverOffset ?? 4294967295);
+-    const thumbnailOffset = Number(exth.thumbnailOffset ?? 4294967295);
+-    const offset = coverOffset < 4294967295 ? coverOffset : thumbnailOffset < 4294967295 ? thumbnailOffset : void 0;
+-    if (offset) {
++    const exth = this.exth ?? {};
++    const coverOffset = Number(exth.coverOffset ?? 4294967295);
++    const thumbnailOffset = Number(exth.thumbnailOffset ?? 4294967295);
++    const offset = coverOffset < 4294967295 ? coverOffset : thumbnailOffset < 4294967295 ? thumbnailOffset : void 0;
++    if (offset !== void 0) {
+       return this.loadResource(offset);
+     }
+@@ -1008,5 +1009,5 @@
+     if (chapter) {
+       const processed = this.replace(this.loadText(chapter));
+-      this.chapterCache.set(numId, processed);
++      if (typeof this.resourceSaveDir !== "function") this.chapterCache.set(numId, processed);
+       return processed;
+     }
 @@ -1080,5 +1081,9 @@
    replace(str) {
 +    if (typeof this.resourceSaveDir === "function") {
@@ -27,6 +49,37 @@ diff --git a/dist/index.browser.mjs b/dist/index.browser.mjs
 +    const head = str.match(/<head[^>]*>([\s\S]*)<\/head>/i)?.[1] ?? "";
      const links = head.match(/<link[^>]*>/gi) ?? [];
      for (const link of links) {
+@@ -1157,5 +1162,5 @@
+     }
+     const processedChapter = this.replace(chapter.text);
+-    this.chapterCache.set(numId, processedChapter);
++    if (typeof this.resourceSaveDir !== "function") this.chapterCache.set(numId, processedChapter);
+     return processedChapter;
+   }
+@@ -1189,8 +1194,8 @@
+     }
+     const array = concatTypedArrays(buffers);
+-    const str = Array.from(
+-      array,
+-      (val) => String.fromCharCode(val)
+-    ).join("");
++    let str = "";
++    for (let i = 0; i < array.length; i += 4096) {
++      str += String.fromCharCode(...array.subarray(i, i + 4096));
++    }
+     const chapters = [];
+     const idToChapter = /* @__PURE__ */ new Map();
+@@ -1203,7 +1208,7 @@
+       const matched = match[0];
+       const end = matches[i + 1]?.index;
+-      const section = str.slice(start + matched.length, end);
+-      const buffer = Uint8Array.from(section, (c) => c.charCodeAt(0));
+-      const text = this.mobiFile.decode(buffer.buffer);
++      // Pagebreak indices are byte offsets, even with multibyte text.
++      const buffer = array.subarray(start + matched.length, end);
++      const text = this.mobiFile.decode(buffer);
+       const chapter = {
+         id: String(id),
 @@ -1218,6 +1223,6 @@
      }
      const lastChapterText = chapters[chapters.length - 1].text;
