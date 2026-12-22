@@ -10,7 +10,12 @@ import {
   gutenberg,
   type CatalogPage,
 } from '@services/books/opds';
-import type { BookSelection } from '@services/books/jobs';
+import BookTranslationAction from '@components/translation/BookTranslationAction';
+import NovelSummary from '@screens/novel/components/NovelSummary/NovelSummary';
+import type {
+  BookSelection,
+  BookTranslationTarget,
+} from '@services/books/jobs';
 import { fetchCatalog } from '@services/books/transfer';
 
 const lastCatalog = 'books.catalog.public';
@@ -19,7 +24,11 @@ export default function CatalogBrowser({
   disabled,
   onPage,
 }: {
-  queue: (title: string, ref: BookSelection) => Promise<void>;
+  queue: (
+    title: string,
+    ref: BookSelection,
+    target?: BookTranslationTarget,
+  ) => Promise<void>;
   disabled: boolean;
   onPage: () => void;
 }) {
@@ -178,45 +187,56 @@ export default function CatalogBrowser({
                           .join(' · ')}
                       </Text>
                     )}
-                    {!!item.description && (
-                      <Text
-                        style={secondary}
-                        numberOfLines={item.downloads.length ? undefined : 3}
-                      >
+                    {!!item.description && !item.downloads.length && (
+                      <Text style={secondary} numberOfLines={3}>
                         {item.description}
                       </Text>
                     )}
                   </View>
                 </View>
+                {!!item.description && !!item.downloads.length && (
+                  <NovelSummary
+                    selectable
+                    summary={item.description}
+                    theme={theme}
+                    isExpanded={false}
+                  />
+                )}
                 {!!item.next && (
                   <Button disabled={blocked} onPress={() => visit(item.next!)}>
                     {getString('bookSources.section')}
                   </Button>
                 )}
-                {item.downloads.map(file => (
-                  <View key={file.id}>
-                    <Text style={secondary}>
-                      {file.label}
-                      {file.bytes
-                        ? ' · ' + (file.bytes / 1048576).toFixed(2) + ' MiB'
-                        : ''}
-                    </Text>
-                    <Button
-                      icon="download"
-                      mode="contained"
-                      disabled={blocked}
-                      onPress={() =>
-                        queue(item.title, {
-                          source: 'opds',
-                          page: page.address,
-                          edition: file.id,
-                        })
-                      }
-                    >
-                      {getString('bookPreview.download')}
-                    </Button>
-                  </View>
-                ))}
+                {item.downloads.map(file => {
+                  const ref = {
+                    source: 'opds' as const,
+                    page: page.address,
+                    edition: file.id,
+                  };
+                  return (
+                    <View key={file.id}>
+                      <Text style={secondary}>
+                        {file.label}
+                        {file.bytes
+                          ? ' · ' + (file.bytes / 1048576).toFixed(2) + ' MiB'
+                          : ''}
+                      </Text>
+                      <Button
+                        icon="download"
+                        mode="contained"
+                        disabled={blocked}
+                        onPress={() => queue(item.title, ref)}
+                      >
+                        {getString('bookPreview.download')}
+                      </Button>
+                      <BookTranslationAction
+                        title={item.title}
+                        disabled={blocked}
+                        download={target => queue(item.title, ref, target)}
+                      />
+                    </View>
+                  );
+                })}
               </Card.Content>
             </Card>
           ))}

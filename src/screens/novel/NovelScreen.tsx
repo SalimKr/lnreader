@@ -18,6 +18,7 @@ import { NovelScreenProps } from '@navigators/types';
 import { getString } from '@i18n/translations';
 import type { ChapterFilterKey } from '@database/constants';
 import NovelAppbar from './components/NovelAppbar';
+import BookTranslationAction from '@components/translation/BookTranslationAction';
 import NovelScreenList from './components/NovelScreenList';
 import { ThemeColors } from '@theme/types';
 import { EmptyView, SafeAreaView } from '@components';
@@ -214,6 +215,14 @@ const Novel = ({ route, navigation }: NovelScreenProps) => {
                 title={`${selected.length}`}
                 titleStyle={titleStyle}
               />
+              {novel?.isLocal && (
+                <BookTranslationAction
+                  novelId={novel.id}
+                  title={novel.name}
+                  selection={selected}
+                  onQueued={clearSelection}
+                />
+              )}
               <Appbar.Action
                 icon="select-all"
                 iconColor={theme.onBackground}

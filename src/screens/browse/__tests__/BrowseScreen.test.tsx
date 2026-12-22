@@ -10,6 +10,7 @@ jest.mock('@hooks/persisted', () => ({
 }));
 jest.mock('@components', () => ({ SafeAreaView: () => null }));
 jest.mock('../components/PluginsTab', () => ({}));
+jest.mock('../BookPreview', () => ({ BooksTab: () => null }));
 jest.mock('../components/SourcesTab', () => ({}));
 jest.mock('react-native-tab-view', () => ({ TabView: () => null }));
 

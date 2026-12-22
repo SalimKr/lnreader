@@ -1,4 +1,7 @@
 import { Fragment } from 'react';
+import { Alert } from 'react-native';
+import { act } from '@testing-library/react-native';
+import BookTranslationAction from '@components/translation/BookTranslationAction';
 import { render, screen, fireEvent, waitFor } from '@test-utils';
 import NativeFile from '@modules/native-file';
 import BookPreview from '../BookPreview';
@@ -8,8 +11,28 @@ jest.mock('@services/books/library', () => ({
   existingBook: jest.fn(),
 }));
 const mockEnqueue = jest.fn().mockResolvedValue('queued');
+const mockTranslate = jest.fn().mockResolvedValue('queued');
+let mockEnabled = false;
+jest.mock('@hooks/persisted/useTranslateSettings', () => ({
+  useTranslateSettings: () => ({
+    translateEnabled: mockEnabled,
+    translateProvider: 'gtx',
+    translateTargetLanguage: 'ar',
+  }),
+  initialTranslateSettings: { translateTargetLanguage: 'ar' },
+}));
+jest.mock('@utils/showToast', () => ({ showToast: jest.fn() }));
+jest.mock('@services/translate/providerConfig', () => ({
+  getProviderConfig: () => ({}),
+}));
+jest.mock('@utils/translate', () => ({
+  translateSummary: jest.fn(async () => 'نبذة'),
+}));
 jest.mock('@services/backgroundTasks', () => ({
-  backgroundTasks: { enqueueBook: (job: unknown) => mockEnqueue(job) },
+  backgroundTasks: {
+    enqueueBook: (job: unknown) => mockEnqueue(job),
+    enqueueBookTranslation: (...args: unknown[]) => mockTranslate(...args),
+  },
 }));
 jest.mock('@hooks/persisted/useBackgroundTasks', () => ({
   useBackgroundTasks: () => 0,
@@ -29,7 +52,7 @@ jest.mock('@modules/native-file', () => ({
 }));
 jest.mock('@services/bookPreview/library', () => ({
   currentAdapter: () => require('@services/bookPreview/adapter').bundled,
-  lastImport: () => ({ id: 10, name: 'Austen' }),
+  lastImport: () => ({ id: 10, name: 'Previous import' }),
   enqueueBook: async (acquire: () => Promise<string>) => {
     await acquire();
     return { id: 10, name: 'Austen' };
@@ -51,6 +74,13 @@ const novel = {
   author: 'Jane',
   extension: 'epub',
 };
+beforeEach(() => {
+  mockEnabled = false;
+  mockTranslate.mockClear();
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 function start() {
   request.mockReset();
   mockEnqueue.mockClear();
@@ -74,6 +104,7 @@ it('requires a deliberate download action and opens the verified local record', 
   fireEvent.press(screen.getByText('bookPreview.search'));
   fireEvent.press(await screen.findByText('Austen'));
   const download = await screen.findByText('bookPreview.download');
+  expect(screen.queryByText('bookSources.downloadTranslate')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
   fireEvent.press(download);
   await screen.findByText('bookSources.queueAdded');
@@ -94,6 +125,64 @@ it('requires a deliberate download action and opens the verified local record', 
     }),
   );
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('translates a catalog summary independently and asks before scheduling a book', async () => {
+  mockEnabled = true;
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  start();
+  request
+    .mockResolvedValueOnce(JSON.stringify({ books: [novel] }))
+    .mockResolvedValueOnce(
+      JSON.stringify({ book: { ...novel, description: '<p>A novel.</p>' } }),
+    );
+  fireEvent.press(screen.getByText('bookPreview.popular'));
+  await screen.findByText('Austen');
+  fireEvent.press(screen.getByLabelText('bookSources.gridView'));
+  fireEvent.press(await screen.findByText('Austen'));
+  await screen.findByText('A novel.');
+  fireEvent.press(screen.getByLabelText('novelScreen.translateSummary'));
+  await screen.findByText('نبذة');
+  fireEvent.press(screen.getByText('bookSources.downloadTranslate'));
+  expect(mockEnqueue).not.toHaveBeenCalled();
+  expect(alert.mock.calls[0][2]?.[0].style).toBe('cancel');
+  await act(async () => {
+    alert.mock.calls[0][2]?.[1].onPress?.();
+  });
+  expect(mockEnqueue).toHaveBeenCalledWith(
+    expect.objectContaining({
+      source: 'z-library',
+      translation: { provider: 'gtx', language: 'ar' },
+    }),
+  );
+  expect(mockTranslate).not.toHaveBeenCalled();
+});
+
+it('only queues the selected chapters of an existing local book', async () => {
+  mockEnabled = true;
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const clear = jest.fn();
+  render(
+    <BookTranslationAction
+      title="Austen"
+      novelId={10}
+      selection={[8, 24]}
+      onQueued={clear}
+    />,
+    { wrapper: Fragment },
+  );
+  fireEvent.press(screen.getByLabelText('bookSources.translateSelected'));
+  expect(mockTranslate).not.toHaveBeenCalled();
+  await act(async () => {
+    alert.mock.calls[0][2]?.[1].onPress?.();
+  });
+  expect(mockTranslate).toHaveBeenCalledWith(
+    10,
+    'Austen',
+    { provider: 'gtx', language: 'ar' },
+    [8, 24],
+  );
+  expect(clear).toHaveBeenCalled();
 });
 
 it('reports a login requirement without exposing private error details or retrying', async () => {

@@ -40,6 +40,7 @@ import { ThemeColors } from '@theme/types';
 
 interface NovelSummaryProps {
   summary: string;
+  selectable?: boolean;
   isLocal?: boolean;
   isExpanded: boolean;
   theme: ThemeColors;
@@ -86,6 +87,7 @@ const NovelSummary = ({
 
 function TranslatableSummary({
   summary,
+  selectable,
   isLocal,
   theme,
   isExpanded,
@@ -330,6 +332,7 @@ function TranslatableSummary({
       ) : null}
       <SummaryText
         theme={theme}
+        selectable={selectable}
         summary={translated || summary}
         isExpanded={isExpanded}
         language={translated ? language : undefined}
@@ -369,6 +372,7 @@ function TranslatableSummary({
 
 const SummaryText = ({
   summary,
+  selectable,
   isExpanded,
   theme,
   language,
@@ -385,6 +389,7 @@ const SummaryText = ({
       accessibilityState={{ expanded }}
     >
       <Text
+        selectable={selectable}
         style={[
           styles.summaryText,
           { color: textColor },
