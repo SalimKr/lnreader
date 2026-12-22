@@ -168,9 +168,7 @@ function TranslatableSummary({
       }
       setError(
         failure instanceof GtxCooldownError
-          ? getString('novelScreen.summaryPaused', {
-              time: new Date(failure.retryAt).toLocaleString(),
-            })
+          ? failure.message
           : getString('translation.failed'),
       );
     } finally {
