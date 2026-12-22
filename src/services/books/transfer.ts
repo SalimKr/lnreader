@@ -11,6 +11,7 @@ import { detailPath } from '../bookPreview/adapter';
 import { originalDirectory, savedOriginal, rememberOriginal } from './library';
 import { bookFailure, BookSourcePause } from './errors';
 import type { BookJob } from './jobs';
+import { originalName } from './formats';
 import { resolveEdition } from './opds';
 
 export function fetchCatalog(url: string) {
@@ -24,6 +25,7 @@ export async function downloadBook(
   context: BackgroundTaskExecutionContext,
 ) {
   const { checkpoint, signal } = context;
+  const format = job.format ?? 'epub';
   const check = () => {
     if (signal?.aborted) throw new Error('cancelled');
   };
@@ -33,10 +35,10 @@ export async function downloadBook(
     check();
     if (
       checkpoint &&
-      /^[a-f0-9]{64}\.epub$/.test(checkpoint) &&
+      originalName(checkpoint, format) &&
       (job.source !== 'z-library' ||
         !job.checksum ||
-        checkpoint === job.checksum + '.epub')
+        checkpoint === job.checksum + '.' + format)
     ) {
       const path = originalDirectory() + '/' + checkpoint;
       if (await NativeFile.exists(path)) return path;
@@ -79,7 +81,12 @@ export async function downloadBook(
               : await resolveEdition(job.page, job.edition, fetchCatalog);
           check();
           if (!NativeFile.transferBook) throw new Error('unavailable');
-          path = await NativeFile.transferBook(job.key, job.source, ref);
+          path = await NativeFile.transferBook(
+            job.key,
+            job.source,
+            ref,
+            format,
+          );
         } catch (error) {
           check();
           const code = (error as { code?: string })?.code;
@@ -102,13 +109,19 @@ export async function downloadBook(
         check();
         const name = path.split('/').pop() ?? '';
         if (
-          !/^[a-f0-9]{64}\.epub$/.test(name) ||
+          !originalName(name, format) ||
           path !== originalDirectory() + '/' + name
         ) {
-          throw new Error(getString('bookSources.invalidEpub'));
+          throw new Error(
+            getString(
+              format === 'epub'
+                ? 'bookSources.invalidEpub'
+                : 'bookSources.invalidBook',
+            ),
+          );
         }
         if (job.source === 'z-library') {
-          if (job.checksum && name !== job.checksum + '.epub') {
+          if (job.checksum && name !== job.checksum + '.' + format) {
             throw new Error(getString('bookSources.badFile'));
           }
           rememberOriginal(job, name);
@@ -145,6 +158,7 @@ export async function downloadBook(
           };
         }),
       signal,
+      { title: job.title, author: job.author },
     );
     check();
     // The verified book stays usable even if scheduling translation fails.

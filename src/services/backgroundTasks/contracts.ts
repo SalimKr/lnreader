@@ -65,6 +65,8 @@ export type MigrateNovelData = {
 export type EpubImportFile = {
   filename: string;
   uri: string;
+  title?: string;
+  author?: string;
 };
 
 export type EpubExportData = {

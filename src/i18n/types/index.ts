@@ -3,6 +3,14 @@
  */
 
 export interface StringMap {
+  'bookSources.invalidBook': 'string';
+  'bookSources.importBooks': 'string';
+  'bookSources.downloadFormat': 'string';
+  'bookSources.fileFormats': 'string';
+  'bookSources.pdfNote': 'string';
+  'bookSources.pagesFromTo': 'string';
+  'bookSources.bookPart': 'string';
+  'bookSources.preparingFormat': 'string';
   'bookSources.manageSources': 'string';
   'bookSources.sourceInfo': 'string';
   'bookSources.sourceCheck': 'string';

@@ -1,10 +1,12 @@
 import { fingerprint, publicPage } from './opds';
 import type { ProviderId } from '../translate/types';
+import type { BookFormat } from './formats';
 
 export type BookTranslationTarget = { provider: ProviderId; language: string };
-export type BookSelection =
+export type BookSelection = { format?: BookFormat; author?: string } & (
   | { source: 'z-library'; id: string; hash: string; checksum?: string }
-  | { source: 'opds'; page: string; edition: string };
+  | { source: 'opds'; page: string; edition: string }
+);
 export type BookJob = BookSelection & {
   title: string;
   key: string;
@@ -27,6 +29,9 @@ export function bookJob(
           edition: selection.edition,
         };
   // A transfer's identity must remain stable for previously queued previews.
+  if (selection.format && selection.format !== 'epub') {
+    ref.format = selection.format;
+  }
   const key = fingerprint(JSON.stringify(ref));
   if (
     selection.source === 'z-library' &&
@@ -37,6 +42,7 @@ export function bookJob(
     ref.checksum = selection.checksum;
   }
   const job: BookJob = { ...ref, key, title };
+  if (ref.format && selection.author) job.author = selection.author;
   if (target) {
     job.translation = { provider: target.provider, language: target.language };
   }

@@ -17,6 +17,7 @@ import okhttp3.Response
 internal class BookTransfer(
     private val directory: File,
     private val key: String,
+    private val format: String = "epub",
     private val progress: (Long, Long) -> Unit,
 ) {
     companion object {
@@ -146,7 +147,10 @@ internal class BookTransfer(
                 }
                 if (!append) status(response)
                 val body = response.body ?: throw BookPreviewTransport.Failure("invalid")
-                if (body.contentType()?.type == "text") throw BookPreviewTransport.Failure("invalid")
+                if (body.contentType()?.type == "text" &&
+                    (format != "txt" || body.contentType()?.subtype != "plain")) {
+                    throw BookPreviewTransport.Failure("invalid")
+                }
                 val total = if (append) range!![3].toLong() else body.contentLength()
                 if (!append) {
                     clear()
@@ -183,7 +187,7 @@ internal class BookTransfer(
                 if (cancelled || (total >= 0 && written != total)) throw IOException()
                 try {
                     progress(written, written)
-                    return EpubOriginals.publish(part, directory, digest, true)
+                    return EpubOriginals.publish(part, directory, digest, true, format)
                 } catch (_: EpubOriginals.Invalid) {
                     throw BookPreviewTransport.Failure("invalid")
                 } finally {

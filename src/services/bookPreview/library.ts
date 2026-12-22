@@ -80,6 +80,7 @@ export function enqueueBook(
   acquire?: () => Promise<string>,
   progress: TaskProgressUpdater = () => {},
   signal?: AbortSignal,
+  metadata?: { title: string; author?: string },
 ) {
   const result = tail.then(async () => {
     const dir = originalDirectory();
@@ -92,7 +93,11 @@ export function enqueueBook(
         existing ??
         (await verifyImport(
           await importEpub(
-            { uri: file, filename: 'book.epub' },
+            {
+              uri: file,
+              filename: file.split('/').pop() || 'book.epub',
+              ...metadata,
+            },
             progress,
             signal,
           ),

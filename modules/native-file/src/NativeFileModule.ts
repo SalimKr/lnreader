@@ -22,6 +22,7 @@ type NativeFileModule = {
     key: string,
     source: string,
     reference: string,
+    format: string,
   ): Promise<string>;
   interruptBook?(key: string, discard: boolean): Promise<void>;
   addListener?(
@@ -29,6 +30,16 @@ type NativeFileModule = {
     listener: (data: { key: string; bytes: number; total: number }) => void,
   ): { remove(): void };
   preserveEpub?(uri: string): Promise<string>;
+  preserveDocument?(uri: string, format: string): Promise<string>;
+  preparePdf?(
+    path: string,
+    output: string,
+  ): Promise<{
+    title: string;
+    author: string;
+    pages: number;
+    images: number[];
+  }>;
   translateDescription?(text: string, target: string): Promise<string>;
   bookPreview?(path: string, fields: Record<string, string>): Promise<string>;
   DocumentDirectoryPath: string;

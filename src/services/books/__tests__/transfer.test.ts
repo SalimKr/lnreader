@@ -72,6 +72,7 @@ it('retries a network failure, reports bytes and checkpoints only the verified l
     job.key,
     'z-library',
     '/eapi/book/42/abc/file',
+    'epub',
   );
   expect(context.updateCheckpoint).toHaveBeenCalledWith(file);
   expect(meta).toMatchObject({
@@ -160,6 +161,7 @@ it('uses a fresh anonymous OPDS acquisition link and refuses a remote result as 
     selection.key,
     'opds',
     'https://catalog.example.org/a.epub?token=new',
+    'epub',
   );
   expect(enqueueBook).not.toHaveBeenCalled();
 });
@@ -194,4 +196,31 @@ it('keeps a successful import when the translation queue fails and skips failed 
     downloadBook(explicit, update, { ...context, enqueueBookTranslation }),
   ).rejects.toThrow('bookPreview.importFailed');
   expect(enqueueBookTranslation).toHaveBeenCalledTimes(1);
+});
+it('keeps old EPUB identity and never resumes another format into a PDF task', async () => {
+  const selected = bookJob('Test', { ...job, format: 'pdf', author: 'Writer' });
+  expect(selected.key).not.toBe(job.key);
+  expect(bookJob('Test', { ...job, format: 'epub' }).key).toBe(job.key);
+  const pdf = path.replace('.epub', '.pdf');
+  transfer.mockResolvedValueOnce(pdf);
+  await downloadBook(selected, update, { ...context, checkpoint: file });
+  expect(transfer).toHaveBeenCalledWith(
+    selected.key,
+    'z-library',
+    '/eapi/book/42/abc/file',
+    'pdf',
+  );
+  expect(context.updateCheckpoint).toHaveBeenCalledWith(
+    file.replace('.epub', '.pdf'),
+  );
+  expect(enqueueBook).toHaveBeenCalledWith(
+    expect.any(Function),
+    expect.any(Function),
+    undefined,
+    { title: 'Test', author: 'Writer' },
+  );
+  transfer.mockResolvedValueOnce(path);
+  await expect(downloadBook(selected, update, context)).rejects.toThrow(
+    'bookSources.invalidBook',
+  );
 });

@@ -436,9 +436,9 @@ class NativeFileModule : Module() {
             }
         }
 
-        AsyncFunction("transferBook") { key: String, source: String, reference: String, promise: Promise ->
+        AsyncFunction("transferBook") { key: String, source: String, reference: String, format: String, promise: Promise ->
             val root = reactContext?.filesDir ?: throw IOException()
-            val transfer = BookTransfer(File(root, "book-originals"), key) { bytes, total ->
+            val transfer = BookTransfer(File(root, "book-originals"), key, format) { bytes, total ->
                 sendEvent("BookTransferProgress", mapOf("key" to key, "bytes" to bytes.toDouble(), "total" to total.toDouble()))
             }
             if (transfers.putIfAbsent(key, transfer) != null) {
@@ -470,6 +470,43 @@ class NativeFileModule : Module() {
                 }
             }
             Unit
+        }
+
+        AsyncFunction("preparePdf") { path: String, output: String, promise: Promise ->
+            coroutineScope.launch {
+                try {
+                    val context = reactContext ?: throw IOException()
+                    val file = File(path).canonicalFile
+                    val dir = File(output).canonicalFile
+                    require(file.parentFile == File(context.filesDir, "book-originals").canonicalFile &&
+                        file.name.matches(Regex("[0-9a-f]{64}[.]pdf")))
+                    require(dir.parentFile == (context.externalCacheDir ?: context.cacheDir).canonicalFile &&
+                        dir.name.matches(Regex("epub-[0-9]+-[0-9]+")))
+                    promise.resolve(PdfImport.prepare(context, file, dir))
+                } catch (_: Exception) {
+                    promise.reject("INVALID_BOOK", "Cannot import PDF", null)
+                }
+            }
+        }
+
+        AsyncFunction("preserveDocument") { uri: String, format: String, promise: Promise ->
+            coroutineScope.launch {
+                try {
+                    val directory = File(reactContext?.filesDir ?: throw IOException(), "book-originals")
+                    val file = localFileOrNull(uri)
+                    if (file != null && file.parentFile == directory && file.isFile &&
+                        file.name.matches(Regex("[0-9a-f]{64}[.](pdf|mobi|azw3|txt)")) &&
+                        file.extension == format) {
+                        promise.resolve(file.absolutePath)
+                    } else {
+                        promise.resolve(getInputStream(uri).use {
+                            EpubOriginals.save(it, directory, false, format)
+                        })
+                    }
+                } catch (_: Exception) {
+                    promise.reject("INVALID_BOOK", "Cannot import book", null)
+                }
+            }
         }
 
         AsyncFunction("preserveEpub") { uri: String, promise: Promise ->

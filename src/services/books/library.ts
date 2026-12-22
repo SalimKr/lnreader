@@ -4,6 +4,7 @@ import NativeFile from '@modules/native-file';
 import { MMKVStorage } from '@utils/mmkv/mmkv';
 import { NOVEL_STORAGE } from '@utils/Storages';
 import type { BookJob } from './jobs';
+import { originalName } from './formats';
 
 // Keep Phase 0's content-addressed index so installed previews retain progress.
 export const originalKey = (file: string) =>
@@ -19,15 +20,15 @@ const sourceFileKey = (job: ZJob) => 'books.original.' + job.key;
 // missing. A changed digest takes precedence over a previous edition mapping.
 export async function savedOriginal(job: ZJob) {
   const name = job.checksum
-    ? job.checksum + '.epub'
+    ? job.checksum + '.' + (job.format ?? 'epub')
     : MMKVStorage.getString(sourceFileKey(job));
-  if (!name || !/^[a-f0-9]{64}\.epub$/.test(name)) return;
+  if (!name || !originalName(name, job.format)) return;
   const path = originalDirectory() + '/' + name;
   if (await NativeFile.exists(path)) return path;
 }
 
 export function rememberOriginal(job: ZJob, name: string) {
-  if (/^[a-f0-9]{64}\.epub$/.test(name)) {
+  if (originalName(name, job.format)) {
     MMKVStorage.set(sourceFileKey(job), name);
   }
 }

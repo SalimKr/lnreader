@@ -1,4 +1,5 @@
 import type { BookSource } from '@services/books/source';
+import { bookFormat, type BookFormat } from '@services/books/formats';
 import { plainDescription } from '@services/epub/description';
 
 // The source package is declarative. No downloaded code, origins or headers.
@@ -43,6 +44,7 @@ export type Adapter = typeof bundled & { options?: typeof defaults };
 export interface SearchFilters {
   language?: string;
   epubOnly?: boolean;
+  format?: BookFormat;
 }
 export class PageMismatch extends Error {}
 export type Edition = Record<keyof Adapter['fields'], string> & {
@@ -147,7 +149,7 @@ function edition(
   if (!item.title || !valid(item)) return;
   const fields = adapter.options ?? defaults;
   item.format = item.format.toLowerCase().replace(/^\./, '');
-  if (item.format === 'application/epub+zip') item.format = 'epub';
+  item.format = bookFormat(item.format) ?? item.format;
   item.series = scalar(row[fields.series]);
   item.volume = scalar(row[fields.volume]);
   const pages = Number(row[fields.pages]);
@@ -206,7 +208,9 @@ export function searchRequest(
           page: String(page),
           limit: String(adapter.pageSize),
           ...(language ? { [params.language]: language } : {}),
-          ...(filters.epubOnly ? { [params.format]: 'epub' } : {}),
+          ...(filters.epubOnly || filters.format
+            ? { [params.format]: filters.epubOnly ? 'epub' : filters.format }
+            : {}),
         } as Record<string, string>,
       }
     : { path: adapter.popular, fields: {} as Record<string, string> };
