@@ -19,7 +19,7 @@ import {
 } from '@services/books/repository';
 export { verifyImport, currentAdapter };
 
-const lastKey = 'preview.book.last';
+export const lastImportKey = 'preview.book.last';
 
 export async function updateAdapter(current: Adapter) {
   const listing = (await checkSources()).find(item => item.id === bundled.id);
@@ -37,8 +37,7 @@ export async function updateAdapter(current: Adapter) {
   return currentAdapter();
 }
 
-export function lastImport() {
-  const id = MMKVStorage.getNumber(lastKey);
+export function lastImport(id: number | undefined) {
   if (!id) return;
   const book = getNovelById(id);
   if (book?.isLocal && book.inLibrary) return book;
@@ -102,7 +101,7 @@ export function enqueueBook(
             signal,
           ),
         ));
-      MMKVStorage.set(lastKey, book.id);
+      MMKVStorage.set(lastImportKey, book.id);
       return book;
     } catch {
       throw new Error('import');

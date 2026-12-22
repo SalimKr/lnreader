@@ -2,7 +2,7 @@ import { DeviceEventEmitter } from 'react-native';
 
 import NativeBackgroundTasks from '@modules/native-background-tasks';
 import NativeFile from '@modules/native-file';
-import { getAllNovelChapters } from '@database/queries/ChapterQueries';
+import { getBookChapterIndex } from '@database/queries/ChapterQueries';
 import { getString } from '@i18n/translations';
 import { askForPostNotificationsPermission } from '@utils/askForPostNoftificationsPermission';
 import { getMMKVObject, setMMKVObject } from '@utils/mmkv/mmkv';
@@ -178,9 +178,10 @@ export class BackgroundTaskQueue {
     selection?: number[],
     signal?: AbortSignal,
   ) => {
+    if (signal?.aborted) return;
     let chapterIds = selection;
     if (!chapterIds) {
-      chapterIds = (await getAllNovelChapters(novelId)).map(
+      chapterIds = (await getBookChapterIndex(novelId)).map(
         chapter => chapter.id,
       );
     }
@@ -435,23 +436,25 @@ export class BackgroundTaskQueue {
     const current = this.getSnapshot();
     const bookTranslation =
       task.name === 'TRANSLATE_NOVEL' && task.data.bookTarget;
-    if (
-      task.name === 'TRANSLATE_NOVEL' &&
-      bookTranslation &&
-      current.some(({ task: other }) => {
+    if (task.name === 'TRANSLATE_NOVEL' && bookTranslation) {
+      // A selection can overlap several queued jobs, including an automatic
+      // translation started by an import. Keep the caller's chapter order.
+      const remaining = new Set(task.data.chapterIds);
+      for (const { task: other } of current) {
         if (
           other.name !== 'TRANSLATE_NOVEL' ||
           other.data.novelId !== task.data.novelId ||
           other.data.bookTarget?.provider !== bookTranslation.provider ||
           other.data.bookTarget.language !== bookTranslation.language
         ) {
-          return false;
+          continue;
         }
-        const queued = new Set(other.data.chapterIds);
-        return task.data.chapterIds.every(id => queued.has(id));
-      })
-    ) {
-      return 'duplicate' as const;
+        for (const id of other.data.chapterIds) remaining.delete(id);
+        if (!remaining.size) return 'duplicate' as const;
+      }
+      if (remaining.size !== task.data.chapterIds.length) {
+        task = { ...task, data: { ...task.data, chapterIds: [...remaining] } };
+      }
     }
     if (
       task.name === 'DOWNLOAD_BOOK' &&

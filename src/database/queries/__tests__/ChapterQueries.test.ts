@@ -21,6 +21,7 @@ import {
   markAllChaptersUnread,
   getNovelChapters,
   getAllNovelChapters,
+  getBookChapterIndex,
   getUnreadNovelChapters,
   getAllUndownloadedChapters,
   getAllUndownloadedAndUnreadChapters,
@@ -192,6 +193,12 @@ describe('ChapterQueries', () => {
 
       const allChapters = await getAllNovelChapters(novelId);
       expect(allChapters).toHaveLength(1001);
+      const index = allChapters.map(({ id, isDownloaded }) => ({
+        id,
+        isDownloaded,
+      }));
+      expect(await getBookChapterIndex(novelId)).toEqual(index);
+      expect(await getBookChapterIndex(novelId, 1)).toEqual(index.slice(0, 1));
       expect(allChapters.at(-1)?.name).toBe('Chapter 1001');
     });
   });

@@ -11,7 +11,7 @@ import { isOffline, observeInternet, OfflineError } from '../connectivity';
 let mockStoredTasks: unknown[] = [];
 
 jest.mock('@database/queries/ChapterQueries', () => ({
-  getAllNovelChapters: async () => [{ id: 2 }, { id: 4 }],
+  getBookChapterIndex: async () => [{ id: 2 }, { id: 4 }],
 }));
 
 jest.mock('@modules/native-background-tasks', () => ({
@@ -132,6 +132,33 @@ describe('BackgroundTaskQueue completion notifications', () => {
         [4],
       ),
     ).toBe('queued');
+  });
+
+  it('queues only new chapters across overlapping requests for the same book and target', async () => {
+    const queue = new BackgroundTaskQueue();
+    const target = { provider: 'gtx' as const, language: 'ar' };
+    const enqueue = jest.mocked(NativeBackgroundTasks.enqueue);
+    enqueue
+      .mockResolvedValueOnce('a')
+      .mockResolvedValueOnce('b')
+      .mockResolvedValueOnce('c');
+    await queue.enqueueBookTranslation(3, 'Book', target, [1, 2]);
+    await queue.enqueueBookTranslation(3, 'Book', target, [4]);
+    const requested = [2, 3, 4, 5, 3];
+    expect(
+      await queue.enqueueBookTranslation(3, 'Book', target, requested),
+    ).toBe('queued');
+    expect(JSON.parse(enqueue.mock.calls[2][1]).data.chapterIds).toEqual([
+      3, 5,
+    ]);
+    expect(requested).toEqual([2, 3, 4, 5, 3]);
+    expect(
+      await queue.enqueueBookTranslation(3, 'Book', target, [1, 2, 3, 4, 5]),
+    ).toBe('duplicate');
+    expect(enqueue).toHaveBeenCalledTimes(3);
+    expect(await queue.enqueueBookTranslation(9, 'Other', target, [1, 2])).toBe(
+      'queued',
+    );
   });
 
   it('persists only one copy of an active edition and uses a separate ebook queue', async () => {

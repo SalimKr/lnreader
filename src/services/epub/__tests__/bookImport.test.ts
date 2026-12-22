@@ -33,7 +33,7 @@ jest.mock('@database/db', () => ({
   },
 }));
 jest.mock('@database/queries/ChapterQueries', () => ({
-  getAllNovelChapters: async () => [{ id: 51, isDownloaded: true }],
+  getBookChapterIndex: async () => [{ id: 51, isDownloaded: true }],
 }));
 jest.mock('@database/queries/NovelQueries', () => ({
   getNovelByPath: () => mockPending(),

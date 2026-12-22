@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -10,8 +10,9 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { useMMKVBoolean } from 'react-native-mmkv';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { useMMKVBoolean, useMMKVNumber } from 'react-native-mmkv';
+import { MMKVStorage } from '@utils/mmkv/mmkv';
 import {
   Button,
   Card,
@@ -54,6 +55,7 @@ import {
   currentAdapter,
   enqueueBook,
   lastImport,
+  lastImportKey,
   updateAdapter,
   verifyImport,
 } from '@services/bookPreview/library';
@@ -157,7 +159,13 @@ function BookBrowser({
   const [selection, setSelection] = useState<Edition>();
   const [page, setPage] = useState(1);
   const [term, setTerm] = useState('');
-  const last = lastImport();
+  const [lastId] = useMMKVNumber(lastImportKey, MMKVStorage);
+  const focused = useIsFocused();
+  const showLast = active && focused && !selection && !catalog;
+  const last = useMemo(
+    () => (showLast ? lastImport(lastId) : undefined),
+    [showLast, lastId],
+  );
   const [local, setLocal] = useState<{
     item: Edition;
     path: string;
@@ -485,7 +493,7 @@ function BookBrowser({
           </Card.Content>
         </Card>
       )}
-      {last && !selection && !catalog && (
+      {last && (
         <View style={styles.content}>
           <Text style={[styles.header, ink]} numberOfLines={1}>
             {last.name}

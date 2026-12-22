@@ -54,9 +54,15 @@ jest.mock('@modules/native-file', () => ({
   __esModule: true,
   default: { bookPreview: jest.fn(), opdsPage: jest.fn() },
 }));
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+const mockLastImport = jest.fn((id?: number) => ({
+  id: id ?? 10,
+  name: 'Previous import',
+}));
 jest.mock('@services/bookPreview/library', () => ({
   currentAdapter: () => require('@services/books/repository').currentAdapter(),
-  lastImport: () => ({ id: 10, name: 'Previous import' }),
+  lastImportKey: 'preview.book.last',
+  lastImport: (id?: number) => mockLastImport(id),
   enqueueBook: async (acquire: () => Promise<string>) => {
     await acquire();
     return { id: 10, name: 'Austen' };
@@ -85,6 +91,16 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
 });
+it('keeps the previous import lookup out of the search typing path', () => {
+  mockLastImport.mockClear();
+  start();
+  expect(mockLastImport).toHaveBeenCalled();
+  mockLastImport.mockClear();
+  const input = screen.getByLabelText('bookSources.searchHint');
+  for (const value of ['A', 'Au', 'Aus']) fireEvent.changeText(input, value);
+  expect(mockLastImport).not.toHaveBeenCalled();
+});
+
 function start() {
   request.mockReset();
   mockEnqueue.mockClear();

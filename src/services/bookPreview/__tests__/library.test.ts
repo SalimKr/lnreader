@@ -34,7 +34,7 @@ jest.mock('@modules/native-file', () => ({
 }));
 jest.mock('@utils/Storages', () => ({ NOVEL_STORAGE: '/books' }));
 jest.mock('@database/queries/ChapterQueries', () => ({
-  getAllNovelChapters: async () => [{ id: 7, isDownloaded: true }],
+  getBookChapterIndex: async () => [{ id: 7, isDownloaded: true }],
 }));
 jest.mock('@database/queries/NovelQueries', () => ({
   getNovelById: (id: number) => ({

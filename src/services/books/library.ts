@@ -1,4 +1,4 @@
-import { getAllNovelChapters } from '@database/queries/ChapterQueries';
+import { getBookChapterIndex } from '@database/queries/ChapterQueries';
 import { getNovelById } from '@database/queries/NovelQueries';
 import NativeFile from '@modules/native-file';
 import { MMKVStorage } from '@utils/mmkv/mmkv';
@@ -53,13 +53,17 @@ export async function existingBook(file: string) {
   ) {
     return;
   }
-  return verifyImport(id);
+  return verifyBook(book);
 }
 
 export async function verifyImport(id: number) {
-  const book = getNovelById(id);
+  return verifyBook(getNovelById(id));
+}
+
+async function verifyBook(book: ReturnType<typeof getNovelById>) {
   if (!book?.isLocal || !book.inLibrary) throw new Error('import');
-  const [chapter] = await getAllNovelChapters(id);
+  const { id } = book;
+  const [chapter] = await getBookChapterIndex(id, 1);
   if (
     !chapter?.isDownloaded ||
     !(
