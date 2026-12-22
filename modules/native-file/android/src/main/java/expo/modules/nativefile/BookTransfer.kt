@@ -81,6 +81,15 @@ internal class BookTransfer(
         part.delete()
     }
 
+    private fun strongValidator(response: Response): String {
+        val etag = response.header("ETag")
+        if (etag != null) return if (etag.startsWith('"') && etag.endsWith('"')) etag else ""
+        // RFC 9110 §§ 8.8.2.2, 13.1.5. Allow extra clock skew when relying on dates.
+        val modified = response.headers.getDate("Last-Modified")?.time ?: return ""
+        val date = response.headers.getDate("Date")?.time ?: return ""
+        return if (date - modified >= 60_000L) response.header("Last-Modified").orEmpty() else ""
+    }
+
     fun start(source: String, reference: String): String {
         directory.mkdirs()
         return when (source) {
@@ -104,7 +113,13 @@ internal class BookTransfer(
                 CookieManager.getInstance().getCookie(url.toString())?.let { request.header("Cookie", it) }
             }
             val offset = part.length()
-            val tag = if (allowResume && offset > 0 && validator.isFile) validator.readText() else ""
+            // Bind the validator to the resolved resource, never a redirect host.
+            // Store only its digest, including query parameters, never a signed URL.
+            val resource = MessageDigest.getInstance("SHA-256").digest(url.toString().toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val tag = if (allowResume && offset > 0 && validator.isFile) {
+                validator.readText().takeIf { it.startsWith("$resource\n") }?.substringAfter('\n').orEmpty()
+            } else ""
             if (tag.isNotEmpty()) {
                 request.header("Range", "bytes=$offset-").header("If-Range", tag)
             }
@@ -116,10 +131,10 @@ internal class BookTransfer(
                     url = url.resolve(next) ?: throw BookPreviewTransport.Failure("invalid")
                     return@repeat
                 }
-                val etag = response.header("ETag").orEmpty()
+                val currentValidator = strongValidator(response)
                 val range = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)")
                     .matchEntire(response.header("Content-Range").orEmpty())?.groupValues
-                val append = response.code == 206 && tag.isNotEmpty() && tag == etag &&
+                val append = response.code == 206 && tag.isNotEmpty() && tag == currentValidator &&
                     range != null && range[1].toLongOrNull() == offset &&
                     range[2].toLongOrNull()?.plus(1) == range[3].toLongOrNull()
                 // Never append a new edition to an old prefix, or trust a server
@@ -135,8 +150,7 @@ internal class BookTransfer(
                 val total = if (append) range!![3].toLong() else body.contentLength()
                 if (!append) {
                     clear()
-                    // Only a strong entity tag is safe for If-Range.
-                    if (etag.startsWith('"') && etag.endsWith('"')) validator.writeText(etag)
+                    if (currentValidator.isNotEmpty()) validator.writeText("$resource\n$currentValidator")
                 }
                 var written = if (append) offset else 0L
                 val buffer = ByteArray(65536)
