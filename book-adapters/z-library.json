@@ -1,7 +1,16 @@
 {
   "api": 1,
   "id": "z-library",
-  "version": 2,
+  "version": 3,
+  "options": {
+    "language": "languages[]",
+    "format": "extensions[]",
+    "pagination": "pagination",
+    "checksum": "sha256",
+    "series": "series",
+    "volume": "volume",
+    "pages": "pages"
+  },
   "search": "/eapi/book/search",
   "popular": "/eapi/book/most-popular",
   "details": "/eapi/book/{id}/{hash}",

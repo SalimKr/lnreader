@@ -23,6 +23,78 @@ const listing = {
 };
 
 describe('book adapter', () => {
+  it('uses the server’s paging metadata and keeps distinct editions across languages', async () => {
+    const digest = 'D'.repeat(64);
+    const request = jest.fn().mockResolvedValue(
+      JSON.stringify({
+        success: 1,
+        books: [
+          row,
+          row,
+          {
+            ...row,
+            hash: 'new',
+            language: 'Arabic',
+            pages: '310',
+            series: 'Books',
+            volume: 2,
+            sha256: digest,
+          },
+        ],
+        pagination: { current: 2, limit: 25, total_pages: 2, next: false },
+      }),
+    );
+    const source = makeSource(published, request);
+    const page = await source.searchPage(' Jane Austen ', 2, {
+      language: ' Arabic ',
+      epubOnly: true,
+    });
+    expect(request.mock.calls[0][1]).toMatchObject({
+      message: 'Jane Austen',
+      'extensions[]': 'epub',
+      'languages[]': 'arabic',
+      page: '2',
+    });
+    expect(page.next).toBeUndefined();
+    expect(page.total).toBe(2);
+    expect(page.items).toHaveLength(2);
+    expect(page.items[1]).toMatchObject({
+      checksum: digest.toLowerCase(),
+      pages: 310,
+      series: 'Books',
+      volume: '2',
+    });
+    await expect(source.searchPage('Jane Austen', 3)).rejects.toThrow();
+  });
+
+  it('retains previous packages and does not offer unavailable editions', async () => {
+    const previous = parsePackage(JSON.stringify(bundled), 2);
+    const request = jest.fn().mockResolvedValue(
+      JSON.stringify({
+        books: [{ ...row, deleted: 1, sha256: 'not-a-digest' }],
+      }),
+    );
+    const source = makeSource(previous, request);
+    const [item] = await source.search('Jane');
+    expect(item.checksum).toBeUndefined();
+    await expect(source.download(item)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects malformed or conflicting versioned filter maps', () => {
+    for (const language of [
+      'limit',
+      'message',
+      '__proto__',
+      'a/b',
+      'extensions[]',
+    ]) {
+      const options = { ...published.options, language };
+      expect(() =>
+        parsePackage(JSON.stringify({ ...published, options }), 2),
+      ).toThrow();
+    }
+  });
   it('provides Arabic UI text with all substitution fields', () => {
     expect(Object.keys(bookStrings).sort()).toEqual(
       Object.keys(english.bookSources).sort(),

@@ -62,13 +62,21 @@ internal object BookPreviewTransport {
             checkStatus(response)
             val body = response.body ?: throw Failure("invalid")
             if (body.contentType()?.subtype != "json") throw Failure("challenge")
-            JSONObject(body.string())
+            try {
+                JSONObject(body.string())
+            } catch (_: org.json.JSONException) {
+                // A malformed provider reply is not a transient network error.
+                throw Failure("invalid")
+            }
         }
         if (data.optInt("success") != 1) {
-            val error = data.optString("error").lowercase()
+            val error = listOf(data.optString("error"), data.optString("message"))
+                .joinToString(" ").lowercase()
             throw Failure(when {
                 "limit" in error || "quota" in error -> "limit"
-                "auth" in error || "login" in error || "log in" in error -> "auth"
+                "captcha" in error || "challenge" in error -> "challenge"
+                "auth" in error || "login" in error || "log in" in error ||
+                    "sign in" in error || "session expired" in error -> "auth"
                 else -> "unavailable"
             })
         }
@@ -101,6 +109,7 @@ internal object BookPreviewTransport {
             401 -> throw Failure("auth")
             429 -> throw Failure("limit")
             403, 503, in 300..399 -> throw Failure("challenge")
+            408, 500, 502, 504 -> throw Failure("network")
             else -> throw Failure("unavailable")
         }
     }

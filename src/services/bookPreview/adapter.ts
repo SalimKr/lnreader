@@ -9,7 +9,7 @@ export const updateUrl =
 export const bundled = {
   api: 1,
   id: 'z-library',
-  version: 1,
+  version: 2,
   search: '/eapi/book/search',
   popular: '/eapi/book/most-popular',
   details: '/eapi/book/{id}/{hash}',
@@ -32,10 +32,29 @@ export const bundled = {
   },
 };
 
-export type Adapter = typeof bundled;
+const defaults = {
+  language: 'languages[]',
+  format: 'extensions[]',
+  pagination: 'pagination',
+  checksum: 'sha256',
+  series: 'series',
+  volume: 'volume',
+  pages: 'pages',
+};
+export type Adapter = typeof bundled & { options?: typeof defaults };
+export interface SearchFilters {
+  language?: string;
+  epubOnly?: boolean;
+}
+export class PageMismatch extends Error {}
 export type Edition = Record<keyof Adapter['fields'], string> & {
   id: string;
   hash: string;
+  checksum?: string;
+  series: string;
+  volume: string;
+  pages?: number;
+  unavailable: boolean;
 };
 export type Reference = Pick<Edition, 'id' | 'hash'>;
 export const sample: Reference = { id: '16894122', hash: '349af0' };
@@ -60,6 +79,7 @@ export function parsePackage(data: string, minVersion: number): Adapter {
     pkg.pageSize < 1 ||
     pkg.pageSize > 100 ||
     ![pkg.results, pkg.detail, pkg.queryField].every(field) ||
+    ['page', 'limit'].includes(pkg.queryField) ||
     !pkg.fields ||
     Object.keys(pkg.fields).length !== Object.keys(bundled.fields).length ||
     !Object.keys(bundled.fields).every(k =>
@@ -67,6 +87,30 @@ export function parsePackage(data: string, minVersion: number): Adapter {
     )
   ) {
     throw new Error('package');
+  }
+  if (pkg.options !== undefined) {
+    if (!pkg.options || typeof pkg.options !== 'object') {
+      throw new Error('package');
+    }
+    const options = pkg.options;
+    const parameter = (name: string) =>
+      typeof name === 'string' &&
+      field(name.replace(/\[\]$/, '')) &&
+      !['page', 'limit', pkg.queryField].includes(name);
+    if (
+      !parameter(options.language) ||
+      !parameter(options.format) ||
+      options.language === options.format ||
+      ![
+        options.pagination,
+        options.checksum,
+        options.series,
+        options.volume,
+        options.pages,
+      ].every(field)
+    ) {
+      throw new Error('package');
+    }
   }
   return pkg;
 }
@@ -98,20 +142,40 @@ function edition(
     item[key] = scalar(row[adapter.fields[key]]);
   }
   if (!item.title || !valid(item)) return;
-  item.format = item.format.toLowerCase();
+  const fields = adapter.options ?? defaults;
+  item.format = item.format.toLowerCase().replace(/^\./, '');
+  if (item.format === 'application/epub+zip') item.format = 'epub';
+  item.series = scalar(row[fields.series]);
+  item.volume = scalar(row[fields.volume]);
+  const pages = Number(row[fields.pages]);
+  if (Number.isSafeInteger(pages) && pages > 0) item.pages = pages;
+  const digest = scalar(row[fields.checksum]).toLowerCase();
+  if (/^[0-9a-f]{64}$/.test(digest) && !/^0+$/.test(digest)) {
+    item.checksum = digest;
+  }
+  item.unavailable =
+    row.active === false ||
+    scalar(row.active) === '0' ||
+    row.deleted === true ||
+    scalar(row.deleted) === '1';
   item.description = plainDescription(item.description);
   if (!/^https:\/\/[a-zA-Z0-9.-]+\//.test(item.cover)) item.cover = '';
   return item;
 }
 
 export function parseResults(adapter: Adapter, body: string) {
-  const rows = JSON.parse(body)[adapter.results];
+  return readEditions(adapter, JSON.parse(body)[adapter.results]);
+}
+
+function readEditions(adapter: Adapter, rows: unknown) {
   if (!Array.isArray(rows)) throw new Error('invalid');
   const books = rows
     .map(row => edition(adapter, row))
     .filter((b): b is Edition => !!b);
   if (rows.length && !books.length) throw new Error('invalid');
-  return books;
+  return Array.from(
+    new Map(books.map(item => [item.id + '/' + item.hash, item])).values(),
+  );
 }
 
 export function parseDetail(adapter: Adapter, ref: Reference, body: string) {
@@ -122,7 +186,15 @@ export function parseDetail(adapter: Adapter, ref: Reference, body: string) {
   return item;
 }
 
-export function searchRequest(adapter: Adapter, text: string, page: number) {
+export function searchRequest(
+  adapter: Adapter,
+  text: string,
+  page: number,
+  filters: SearchFilters = {},
+) {
+  if (!Number.isSafeInteger(page) || page < 1) throw new PageMismatch();
+  const language = filters.language?.trim().toLowerCase();
+  const params = adapter.options ?? defaults;
   return text.trim()
     ? {
         path: adapter.search,
@@ -130,6 +202,8 @@ export function searchRequest(adapter: Adapter, text: string, page: number) {
           [adapter.queryField]: text.trim(),
           page: String(page),
           limit: String(adapter.pageSize),
+          ...(language ? { [params.language]: language } : {}),
+          ...(filters.epubOnly ? { [params.format]: 'epub' } : {}),
         } as Record<string, string>,
       }
     : { path: adapter.popular, fields: {} as Record<string, string> };
@@ -141,13 +215,44 @@ export type RequestBook = (
 ) => Promise<string>;
 export function makeSource(adapter: Adapter, request: RequestBook) {
   const formats = ['epub'];
+  const searchPage = async (
+    text: string,
+    page = 1,
+    filters: SearchFilters = {},
+  ) => {
+    const { path, fields } = searchRequest(adapter, text, page, filters);
+    const payload = JSON.parse(await request(path, fields));
+    const rows = payload[adapter.results];
+    const items = readEditions(adapter, rows);
+    if (!text.trim()) {
+      return { items, page: 1, next: undefined, total: undefined };
+    }
+    const pagination = payload[(adapter.options ?? defaults).pagination];
+    const current = Number(pagination?.current);
+    if (current > 0 && current !== page) throw new PageMismatch();
+    const pages = Number(pagination?.total_pages);
+    const total =
+      Number.isSafeInteger(pages) && pages >= page ? pages : undefined;
+    const hasNext =
+      total !== undefined
+        ? page < total
+        : pagination?.next !== undefined
+          ? pagination.next === true || Number(pagination.next) > page
+          : rows.length >= adapter.pageSize;
+    return {
+      items,
+      page,
+      total,
+      next: hasNext && items.length ? page + 1 : undefined,
+    };
+  };
   return {
     id: adapter.id,
     version: adapter.version,
     formats,
-    async search(text: string, page = 1) {
-      const { path, fields } = searchRequest(adapter, text, page);
-      return parseResults(adapter, await request(path, fields));
+    searchPage,
+    async search(text: string, page = 1, filters?: SearchFilters) {
+      return (await searchPage(text, page, filters)).items;
     },
     async details(ref: Reference) {
       return parseDetail(
@@ -160,8 +265,12 @@ export function makeSource(adapter: Adapter, request: RequestBook) {
       await request('/eapi/user/profile', {});
     },
     async download(item: Edition) {
-      if (!formats.includes(item.format)) throw new Error('invalid');
+      if (item.unavailable || !formats.includes(item.format)) {
+        throw new Error('invalid');
+      }
       return request(detailPath(adapter, item) + '/file', {});
     },
-  } satisfies BookSource<Reference, Edition>;
+  } satisfies BookSource<Reference, Edition> & {
+    searchPage: typeof searchPage;
+  };
 }
