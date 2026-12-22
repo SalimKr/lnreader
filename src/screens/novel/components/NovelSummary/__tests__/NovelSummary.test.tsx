@@ -57,8 +57,25 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
+it('hides offline translation by default and ignores a stale prompt after disabling it', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const { rerender } = render(view('A book', true), { wrapper: PaperProvider });
+  expect(screen.queryByText('bookSources.device')).toBeNull();
+  settings({ allowOfflineDescriptions: true });
+  rerender(view('A book', true));
+  press('bookSources.device');
+  settings({ allowOfflineDescriptions: false });
+  rerender(view('A book', true));
+  await act(async () => {
+    alert.mock.calls[0][2]?.[1].onPress?.();
+  });
+  expect(screen.queryByText('bookSources.device')).toBeNull();
+  expect(NativeFile.translateDescription).not.toHaveBeenCalled();
+});
+
 it('cleans an existing EPUB description and switches from a cooldown only after consent', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  settings({ allowOfflineDescriptions: true });
   const device = jest
     .mocked(NativeFile.translateDescription!)
     .mockResolvedValue('مقدمة');
@@ -98,6 +115,7 @@ it('cleans an existing EPUB description and switches from a cooldown only after 
 });
 
 it('can translate descriptions locally without requesting Google Free', async () => {
+  settings({ allowOfflineDescriptions: true });
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const online = jest.spyOn(gtxQueue, 'request');
   jest

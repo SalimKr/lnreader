@@ -1,5 +1,7 @@
 {
   "bookSources": {
+    "offlineSetting": "Offline translation for book descriptions",
+    "offlineHint": "Show the on-device option for imported books. Only runs when you select it. The first use needs Wi-Fi.",
     "retryDescription": "Google Free is temporarily unavailable. Retrying at %{time}.",
     "languageUnavailable": "On-device translation could not identify or support this language.",
     "deviceFailed": "On-device translation failed. Check Wi-Fi and available storage, then try again.",

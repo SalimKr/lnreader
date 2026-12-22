@@ -90,7 +90,22 @@ dayjs.extend(duration);
 
 const i18n = new I18n({
   af,
-  ar: { ...ar, bookPreview: bookPreviewArabic, bookSources: bookSourcesArabic },
+  ar: {
+    ...ar,
+    bookPreview: bookPreviewArabic,
+    bookSources: bookSourcesArabic,
+    translation: {
+      ...('translation' in ar && typeof ar.translation === 'object'
+        ? ar.translation
+        : {}),
+      retryGoogle: 'إعادة محاولة ترجمة Google المجانية الآن',
+      googleLimited: 'قيّدت Google هذا الطلب. يمكنك إعادة المحاولة الآن.',
+      googlePaused:
+        'توقفت ترجمة Google المجانية مؤقتًا. أعد المحاولة بعد %{time}.',
+      googleWaiting:
+        'توقفت ترجمة Google المجانية مؤقتًا. ستُعاد المحاولة بعد %{time}.',
+    },
+  },
   as,
   ca,
   cs,

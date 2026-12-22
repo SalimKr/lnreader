@@ -3,6 +3,8 @@
  */
 
 export interface StringMap {
+  'bookSources.offlineSetting': 'string';
+  'bookSources.offlineHint': 'string';
   'bookSources.retryDescription': 'string';
   'bookSources.languageUnavailable': 'string';
   'bookSources.deviceFailed': 'string';

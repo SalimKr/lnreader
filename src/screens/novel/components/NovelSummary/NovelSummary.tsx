@@ -1,5 +1,11 @@
 import { getString } from '@i18n/translations';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,7 +28,10 @@ import {
   type TranslateSettings,
 } from '@hooks/persisted/useTranslateSettings';
 import { getProviderConfig } from '@services/translate/providerConfig';
-import { GtxCooldownError } from '@services/translate/providers/gtxQueue';
+import {
+  GtxCooldownError,
+  gtxQueue,
+} from '@services/translate/providers/gtxQueue';
 import { translationAttributes } from '@utils/chapterHtml';
 import { translateSummary } from '@utils/translate';
 import NativeFile from '@modules/native-file';
@@ -66,6 +75,7 @@ const NovelSummary = ({
         translateTargetLanguage,
         deeplPlan,
         microsoftRegion,
+        settings.allowOfflineDescriptions,
         props.summary,
       ])}
       {...props}
@@ -93,7 +103,23 @@ function TranslatableSummary({
   const [waiting, setWaiting] = useState('');
   const request = useRef<AbortController | null>(null);
   const results = useRef(new Map<string, string>());
-  useEffect(() => () => request.current?.abort(), []);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      request.current?.abort();
+    };
+  }, []);
+  const canRetry = useSyncExternalStore(
+    gtxQueue.subscribeRetry,
+    gtxQueue.canRetryNow,
+  );
+  const allowDevice =
+    isLocal &&
+    settings.allowOfflineDescriptions === true &&
+    (settings.translateProvider ?? 'gtx') === 'gtx' &&
+    !!NativeFile.translateDescription;
 
   const showOriginal = () => {
     request.current?.abort();
@@ -106,7 +132,7 @@ function TranslatableSummary({
   };
 
   const translate = async (device = false) => {
-    if (request.current) return;
+    if (!mounted.current || request.current || (device && !allowDevice)) return;
     const cacheKey = device ? 'device/' + language : language;
     const cached = results.current.get(cacheKey);
     setError('');
@@ -262,11 +288,18 @@ function TranslatableSummary({
           {waiting}
         </Text>
       ) : null}
-      {isLocal &&
-      (settings.translateProvider ?? 'gtx') === 'gtx' &&
-      NativeFile.translateDescription &&
-      !translated &&
-      (!loading || waiting) ? (
+      {waiting && canRetry ? (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.action}
+          onPress={gtxQueue.retryNow}
+        >
+          <Text style={[styles.actionLabel, { color: theme.primary }]}>
+            {getString('translation.retryGoogle')}
+          </Text>
+        </Pressable>
+      ) : null}
+      {allowDevice && !translated && (!loading || waiting) ? (
         <Pressable
           accessibilityRole="button"
           style={styles.action}

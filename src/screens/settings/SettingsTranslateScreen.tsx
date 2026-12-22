@@ -14,6 +14,7 @@ import {
   COLOR_PRESETS,
 } from '@components/translation/TranslationOptions';
 import SettingSwitch from './components/SettingSwitch';
+import NativeFile from '@modules/native-file';
 import { getString } from '@i18n/translations';
 import {
   TranslationLayout,
@@ -49,6 +50,7 @@ const SettingsTranslateScreen = ({ navigation }: any) => {
   const theme = useTheme();
   const {
     translateEnabled,
+    allowOfflineDescriptions,
     translateTargetLanguage,
     translateProvider,
     translateColor,
@@ -127,6 +129,21 @@ const SettingsTranslateScreen = ({ navigation }: any) => {
               />
 
               <DownloadNextTranslation />
+
+              {NativeFile.translateDescription &&
+              (translateProvider ?? 'gtx') === 'gtx' ? (
+                <SettingSwitch
+                  label={getString('bookSources.offlineSetting')}
+                  description={getString('bookSources.offlineHint')}
+                  value={allowOfflineDescriptions === true}
+                  onPress={() =>
+                    setTranslateSettings({
+                      allowOfflineDescriptions: !allowOfflineDescriptions,
+                    })
+                  }
+                  theme={theme}
+                />
+              ) : null}
 
               <List.SubHeader theme={theme}>
                 {getString('translation.defaultTranslationLayout')}

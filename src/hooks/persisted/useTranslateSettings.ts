@@ -9,6 +9,7 @@ export interface TranslateSettings {
   searchScope?: TranslationScope;
   speechScope?: TranslationScope;
   translateEnabled: boolean;
+  allowOfflineDescriptions?: boolean;
   downloadNextTranslation?: boolean;
   translateMode: 'translated' | 'dual';
   translateTargetLanguage: string;
@@ -23,6 +24,7 @@ export interface TranslateSettings {
 
 export const initialTranslateSettings: TranslateSettings = {
   translateEnabled: false,
+  allowOfflineDescriptions: false,
   downloadNextTranslation: false,
   translateMode: 'dual',
   translateTargetLanguage: 'es',
