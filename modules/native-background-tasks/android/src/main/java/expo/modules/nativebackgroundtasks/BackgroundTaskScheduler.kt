@@ -52,7 +52,7 @@ object BackgroundTaskScheduler {
         val manager = WorkManager.getInstance(context)
         for (row in dao.getActive()) {
             if (row.state != BackgroundTaskState.RUNNING ||
-                !row.resumable ||
+                !isResumableTaskType(row.type) ||
                 TaskExecutionRegistry.isActive(row.id)
             ) continue
             val task = dao.get(row.id) ?: continue
