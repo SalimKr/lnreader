@@ -6,6 +6,10 @@ import { render, screen, fireEvent, waitFor } from '@test-utils';
 import NativeFile from '@modules/native-file';
 import BookPreview from '../BookPreview';
 import { savedOriginal, existingBook } from '@services/books/library';
+import { activeCatalogs, currentAdapter } from '@services/books/repository';
+import directory from '../../../../book-adapters/index.json';
+import french from '../../../../book-adapters/ebooksgratuits.json';
+import published from '../../../../book-adapters/z-library.json';
 jest.mock('@services/books/library', () => ({
   savedOriginal: jest.fn().mockResolvedValue(undefined),
   existingBook: jest.fn(),
@@ -51,7 +55,7 @@ jest.mock('@modules/native-file', () => ({
   default: { bookPreview: jest.fn(), opdsPage: jest.fn() },
 }));
 jest.mock('@services/bookPreview/library', () => ({
-  currentAdapter: () => require('@services/bookPreview/adapter').bundled,
+  currentAdapter: () => require('@services/books/repository').currentAdapter(),
   lastImport: () => ({ id: 10, name: 'Previous import' }),
   enqueueBook: async (acquire: () => Promise<string>) => {
     await acquire();
@@ -91,6 +95,43 @@ function start() {
   );
   return navigate;
 }
+
+it('refreshes sources, rolls the primary adapter back offline and opens an installed OPDS feed', async () => {
+  const response = (pkg: unknown) =>
+    ({ ok: true, text: async () => JSON.stringify(pkg, null, 2) }) as Response;
+  const get = jest
+    .spyOn(global, 'fetch')
+    .mockResolvedValueOnce(response(directory))
+    .mockResolvedValueOnce(response(published))
+    .mockResolvedValueOnce(response(french));
+  const catalog = jest.mocked(NativeFile.opdsPage!);
+  catalog.mockResolvedValueOnce({
+    url: french.url,
+    body: '<feed><title>French classics</title><entry><title>Five weeks in a balloon</title><link title="EPUB" type="application/epub+zip" rel="http://opds-spec.org/acquisition" href="/book.epub"/></entry></feed>',
+  });
+  start();
+  fireEvent.press(screen.getByLabelText('bookSources.manageSources'));
+  fireEvent.press(await screen.findByText('bookSources.sourceCheck'));
+  await screen.findByText('bookSources.sourceChecked');
+  fireEvent.press(screen.getByText('bookSources.sourceUpdate'));
+  fireEvent.press(await screen.findByText('bookSources.sourceRollback'));
+  await screen.findByText('bookSources.sourceRestore');
+  expect(currentAdapter().version).toBe(2);
+  expect(get).toHaveBeenCalledTimes(2);
+  fireEvent.press(screen.getAllByText('bookSources.sourceInstall')[0]);
+  fireEvent.press(await screen.findByText('bookSources.sourceBrowse'));
+  await screen.findByText('Five weeks in a balloon');
+  expect(activeCatalogs()).toEqual([french]);
+  expect(catalog).toHaveBeenCalledWith(french.url);
+  expect(request).not.toHaveBeenCalled();
+  expect(mockEnqueue).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByText('bookSources.sourceMore'));
+  fireEvent.press(await screen.findByText('bookSources.sourceRemove'));
+  await screen.findByText('bookSources.sourceRemoved');
+  expect(activeCatalogs()).toEqual([]);
+  expect(get).toHaveBeenCalledTimes(3);
+  catalog.mockClear();
+});
 
 it('requires a deliberate download action and opens the verified local record', async () => {
   const navigate = start();

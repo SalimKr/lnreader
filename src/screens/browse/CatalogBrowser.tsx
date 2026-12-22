@@ -1,5 +1,19 @@
-import { useRef, useState } from 'react';
-import { Image, Keyboard, StyleSheet, View, Text } from 'react-native';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react';
+import type { Catalog } from '@services/books/repository';
+import {
+  FlatList,
+  Image,
+  Keyboard,
+  StyleSheet,
+  View,
+  Text,
+} from 'react-native';
 import { Button, Card, TextInput } from 'react-native-paper';
 import { useTheme } from '@hooks/persisted';
 import { getString } from '@i18n/translations';
@@ -9,6 +23,7 @@ import {
   openCatalog,
   gutenberg,
   type CatalogPage,
+  type CatalogEntry,
 } from '@services/books/opds';
 import BookTranslationAction from '@components/translation/BookTranslationAction';
 import NovelSummary from '@screens/novel/components/NovelSummary/NovelSummary';
@@ -20,10 +35,18 @@ import { fetchCatalog } from '@services/books/transfer';
 
 const lastCatalog = 'books.catalog.public';
 export default function CatalogBrowser({
+  header,
+  catalogs,
+  manage,
+  destination,
   queue,
   disabled,
   onPage,
 }: {
+  header: ReactElement;
+  catalogs: Catalog[];
+  manage: () => void;
+  destination?: string;
   queue: (
     title: string,
     ref: BookSelection,
@@ -33,12 +56,24 @@ export default function CatalogBrowser({
   onPage: () => void;
 }) {
   const theme = useTheme();
+  const scroll = useRef<FlatList<CatalogEntry>>(null);
+  const toTop = () =>
+    scroll.current?.scrollToOffset({ offset: 0, animated: false });
+  function acquire(
+    title: string,
+    ref: BookSelection,
+    target?: BookTranslationTarget,
+  ) {
+    toTop();
+    return queue(title, ref, target);
+  }
   const [address, setAddress] = useState(
     () => MMKVStorage.getString(lastCatalog) || gutenberg,
   );
   const [page, setPage] = useState<CatalogPage>();
   const [query, setQuery] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [visiting, setBusy] = useState(false);
+  const busy = visiting || !!destination;
   const [error, setError] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const lock = useRef(false);
@@ -46,15 +81,23 @@ export default function CatalogBrowser({
   const ink = { color: theme.onSurface };
   const secondary = { color: theme.onSurfaceVariant };
 
+  function remember(next: CatalogPage) {
+    MMKVStorage.set(lastCatalog, next.address);
+    setAddress(next.address);
+    setQuery('');
+    setHistory([]);
+  }
+
   async function visit(
     url: string,
     action: 'open' | 'browse' | 'back' | 'search' = 'browse',
   ) {
-    if (lock.current || disabled) return;
+    if (lock.current || blocked) return;
     lock.current = true;
     setBusy(true);
     setError(false);
     Keyboard.dismiss();
+    toTop();
     onPage();
     try {
       const target =
@@ -63,10 +106,7 @@ export default function CatalogBrowser({
           : url;
       const next = await openCatalog(target, fetchCatalog);
       if (action === 'open') {
-        MMKVStorage.set(lastCatalog, next.address);
-        setAddress(next.address);
-        setQuery('');
-        setHistory([]);
+        remember(next);
       } else if (action === 'back') {
         setHistory(previous => previous.slice(0, -1));
       } else if (page && next.address !== page.address) {
@@ -80,8 +120,54 @@ export default function CatalogBrowser({
       setBusy(false);
     }
   }
-  return (
-    <>
+  const openedFromManager = useEffectEvent(
+    (url: string, next?: CatalogPage) => {
+      onPage();
+      toTop();
+      setError(!next);
+      setPage(next);
+      if (next) remember(next);
+      else setAddress(url);
+    },
+  );
+  useEffect(() => {
+    if (!destination) return;
+    let active = true;
+    openCatalog(destination, fetchCatalog).then(
+      next => {
+        if (active) openedFromManager(destination, next);
+      },
+      () => {
+        if (active) openedFromManager(destination);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [destination]);
+  const controls = (
+    <View style={styles.container}>
+      {header}
+      <View style={styles.row}>
+        {catalogs.map(item => (
+          <Button
+            key={item.id}
+            mode="outlined"
+            disabled={blocked}
+            onPress={() => visit(item.url, 'open')}
+          >
+            {item.name}
+          </Button>
+        ))}
+        <Button
+          icon="plus"
+          disabled={blocked}
+          onPress={manage}
+          accessibilityLabel={getString('bookSources.manageSources')}
+        >
+          {getString('bookSources.sourceMore')}
+        </Button>
+      </View>
       <TextInput
         mode="outlined"
         label={getString('bookSources.catalogUrl')}
@@ -160,101 +246,116 @@ export default function CatalogBrowser({
               {getString('bookSources.catalogEmpty')}
             </Text>
           ) : null}
-          {page.entries.map((item, index) => (
-            <Card
-              key={item.id + '-' + index}
-              mode="outlined"
-              disabled={blocked}
-              onPress={item.next ? () => visit(item.next!) : undefined}
-            >
-              <Card.Content style={styles.content}>
-                <View style={styles.row}>
-                  {!!item.cover && (
-                    <Image
-                      resizeMode="contain"
-                      source={{ uri: item.cover }}
-                      style={styles.cover}
-                    />
-                  )}
-                  <View style={styles.fill}>
-                    <Text selectable={!item.next} style={[styles.title, ink]}>
-                      {item.title}
-                    </Text>
-                    {!!(item.author || item.language) && (
-                      <Text style={secondary}>
-                        {[item.author, item.language]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </Text>
-                    )}
-                    {!!item.description && !item.downloads.length && (
-                      <Text style={secondary} numberOfLines={3}>
-                        {item.description}
-                      </Text>
-                    )}
-                  </View>
-                </View>
-                {!!item.description && !!item.downloads.length && (
-                  <NovelSummary
-                    selectable
-                    summary={item.description}
-                    theme={theme}
-                    isExpanded={false}
-                  />
-                )}
-                {!!item.next && (
-                  <Button disabled={blocked} onPress={() => visit(item.next!)}>
-                    {getString('bookSources.section')}
-                  </Button>
-                )}
-                {item.downloads.map(file => {
-                  const ref = {
-                    source: 'opds' as const,
-                    page: page.address,
-                    edition: file.id,
-                  };
-                  return (
-                    <View key={file.id}>
-                      <Text style={secondary}>
-                        {file.label}
-                        {file.bytes
-                          ? ' · ' + (file.bytes / 1048576).toFixed(2) + ' MiB'
-                          : ''}
-                      </Text>
-                      <Button
-                        icon="download"
-                        mode="contained"
-                        disabled={blocked}
-                        onPress={() => queue(item.title, ref)}
-                      >
-                        {getString('bookPreview.download')}
-                      </Button>
-                      <BookTranslationAction
-                        title={item.title}
-                        disabled={blocked}
-                        download={target => queue(item.title, ref, target)}
-                      />
-                    </View>
-                  );
-                })}
-              </Card.Content>
-            </Card>
-          ))}
-          {!!page.next && (
-            <Button
-              disabled={blocked}
-              mode="outlined"
-              onPress={() => visit(page.next!)}
-            >
-              {getString('bookSources.catalogNext')}
-            </Button>
-          )}
         </>
       ) : null}
-    </>
+    </View>
+  );
+  return (
+    <FlatList<CatalogEntry>
+      ref={scroll}
+      contentContainerStyle={styles.list}
+      keyboardShouldPersistTaps="handled"
+      data={page?.entries ?? []}
+      ListHeaderComponent={controls}
+      keyExtractor={(item, index) => item.id + '-' + index}
+      initialNumToRender={5}
+      windowSize={7}
+      renderItem={({ item }) =>
+        page ? (
+          <Card
+            mode="outlined"
+            disabled={blocked}
+            onPress={item.next ? () => visit(item.next!) : undefined}
+          >
+            <Card.Content style={styles.content}>
+              <View style={styles.row}>
+                {!!item.cover && (
+                  <Image
+                    resizeMode="contain"
+                    source={{ uri: item.cover }}
+                    style={styles.cover}
+                  />
+                )}
+                <View style={styles.fill}>
+                  <Text selectable={!item.next} style={[styles.title, ink]}>
+                    {item.title}
+                  </Text>
+                  {!!(item.author || item.language) && (
+                    <Text style={secondary}>
+                      {[item.author, item.language].filter(Boolean).join(' · ')}
+                    </Text>
+                  )}
+                  {!!item.description && !item.downloads.length && (
+                    <Text style={secondary} numberOfLines={3}>
+                      {item.description}
+                    </Text>
+                  )}
+                </View>
+              </View>
+              {!!item.description && !!item.downloads.length && (
+                <NovelSummary
+                  selectable
+                  summary={item.description}
+                  theme={theme}
+                  isExpanded={false}
+                />
+              )}
+              {!!item.next && (
+                <Button disabled={blocked} onPress={() => visit(item.next!)}>
+                  {getString('bookSources.section')}
+                </Button>
+              )}
+              {item.downloads.map(file => {
+                const ref = {
+                  source: 'opds' as const,
+                  page: page.address,
+                  edition: file.id,
+                };
+                return (
+                  <View key={file.id}>
+                    <Text style={secondary}>
+                      {file.label}
+                      {file.bytes
+                        ? ' · ' + (file.bytes / 1048576).toFixed(2) + ' MiB'
+                        : ''}
+                    </Text>
+                    <Button
+                      icon="download"
+                      mode="contained"
+                      disabled={blocked}
+                      onPress={() => acquire(item.title, ref)}
+                    >
+                      {getString('bookPreview.download')}
+                    </Button>
+                    <BookTranslationAction
+                      title={item.title}
+                      disabled={blocked}
+                      download={target => acquire(item.title, ref, target)}
+                    />
+                  </View>
+                );
+              })}
+            </Card.Content>
+          </Card>
+        ) : null
+      }
+      ListFooterComponent={
+        page?.next ? (
+          <Button
+            disabled={blocked}
+            mode="outlined"
+            onPress={() => visit(page.next!)}
+          >
+            {getString('bookSources.catalogNext')}
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }
 const styles = StyleSheet.create({
+  list: { padding: 16, gap: 14, paddingBottom: 42 },
+  container: { gap: 12 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   content: { gap: 10 },
   fill: { flex: 1, minWidth: 100 },

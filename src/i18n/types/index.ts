@@ -3,6 +3,21 @@
  */
 
 export interface StringMap {
+  'bookSources.manageSources': 'string';
+  'bookSources.sourceInfo': 'string';
+  'bookSources.sourceCheck': 'string';
+  'bookSources.sourceChecked': 'string';
+  'bookSources.sourceSaved': 'string';
+  'bookSources.sourceFailure': 'string';
+  'bookSources.sourceInstalled': 'string';
+  'bookSources.sourceInstall': 'string';
+  'bookSources.sourceUpdate': 'string';
+  'bookSources.sourceRollback': 'string';
+  'bookSources.sourceRestore': 'string';
+  'bookSources.sourceRemove': 'string';
+  'bookSources.sourceRemoved': 'string';
+  'bookSources.sourceBrowse': 'string';
+  'bookSources.sourceMore': 'string';
   'bookSources.books': 'string';
   'bookSources.translationQueued': 'string';
   'bookSources.translationPending': 'string';
