@@ -96,3 +96,33 @@ it('reports a login requirement without exposing private error details or retryi
   expect(screen.queryByText(/private account/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('opens an OPDS catalog, follows a relative link and queues a public edition without using the signed-in source', async () => {
+  start();
+  const catalog = jest.mocked(NativeFile.opdsPage!);
+  catalog
+    .mockResolvedValueOnce({
+      url: 'https://catalog.example.org/feed',
+      body: '<feed><title>Catalog</title><entry><title>Fiction</title><link rel="subsection" type="application/atom+xml" href="/fiction"/></entry></feed>',
+    })
+    .mockResolvedValueOnce({
+      url: 'https://catalog.example.org/fiction',
+      body: '<feed><title>Novels</title><entry><title>Frankenstein</title><link title="EPUB" type="application/epub+zip" rel="http://opds-spec.org/acquisition" href="/a.epub?token=private"/></entry></feed>',
+    });
+  fireEvent.press(screen.getByText('bookSources.catalog'));
+  fireEvent.press(screen.getByText('bookSources.gutenberg'));
+  fireEvent.press(await screen.findByText('bookSources.section'));
+  fireEvent.press(await screen.findByText('bookPreview.download'));
+  await screen.findByText('bookSources.queueAdded');
+  expect(mockEnqueue).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      source: 'opds',
+      page: 'https://catalog.example.org/fiction',
+      title: 'Frankenstein',
+    }),
+  );
+  expect(JSON.stringify(mockEnqueue.mock.calls.at(-1))).not.toContain(
+    'private',
+  );
+  expect(request).not.toHaveBeenCalled();
+});

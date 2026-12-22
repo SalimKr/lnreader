@@ -74,6 +74,31 @@ describe('BackgroundTaskQueue completion notifications', () => {
     jest.clearAllMocks();
   });
 
+  it('persists only one copy of an active edition and uses a separate ebook queue', async () => {
+    const queue = new BackgroundTaskQueue();
+    const data = {
+      source: 'z-library' as const,
+      key: 'a'.repeat(64),
+      title: 'Book',
+      id: '1',
+      hash: 'abc',
+    };
+    const results = await Promise.all([
+      queue.enqueueBook(data),
+      queue.enqueueBook(data),
+    ]);
+    expect(results).toEqual(['queued', 'duplicate']);
+    expect(NativeBackgroundTasks.enqueue).toHaveBeenCalledTimes(1);
+    expect(NativeBackgroundTasks.enqueue).toHaveBeenCalledWith(
+      'DOWNLOAD_BOOK',
+      JSON.stringify({ name: 'DOWNLOAD_BOOK', data }),
+      expect.any(String),
+      expect.any(String),
+      true,
+      'lnreader-background-task:task:DOWNLOAD_BOOK',
+    );
+  });
+
   it('signals active translation when its background task is cancelled', async () => {
     const queue = new BackgroundTaskQueue();
     let signal: AbortSignal | undefined;
