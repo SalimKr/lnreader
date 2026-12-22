@@ -1,6 +1,8 @@
 import NativeFile from '@modules/native-file';
 import { downloadBook } from '../transfer';
 import { bookJob } from '../jobs';
+import { savedOriginal, rememberOriginal } from '../library';
+import { BookSourcePause } from '../errors';
 import { enqueueBook } from '../../bookPreview/library';
 import { parseCatalog } from '../opds';
 import type {
@@ -27,6 +29,8 @@ jest.mock('../../bookPreview/library', () => ({
 }));
 jest.mock('../library', () => ({
   originalDirectory: () => '/private/book-originals',
+  savedOriginal: jest.fn(),
+  rememberOriginal: jest.fn(),
 }));
 jest.mock('@utils/backgroundDelay', () => ({
   backgroundDelay: jest.fn(async () => {}),
@@ -82,6 +86,35 @@ it('opens an existing download after a restart without another source request', 
   expect(transfer).not.toHaveBeenCalled();
   expect(enqueueBook).toHaveBeenCalledTimes(1);
 });
+
+it('reuses by checksum before requesting a second copy and keeps the stable queue key', async () => {
+  const selected = bookJob('Test', {
+    source: 'z-library',
+    id: '42',
+    hash: 'abc',
+    checksum: 'a'.repeat(64),
+  });
+  expect(selected.key).toEqual(job.key);
+  jest.mocked(savedOriginal).mockResolvedValueOnce(path);
+  await downloadBook(selected, update, context);
+  expect(transfer).not.toHaveBeenCalled();
+  expect(enqueueBook).toHaveBeenCalledTimes(1);
+});
+
+it('refuses to import a different original than the source identified', async () => {
+  const selected = bookJob('Test', {
+    source: 'z-library',
+    id: '42',
+    hash: 'abc',
+    checksum: 'c'.repeat(64),
+  });
+  await expect(downloadBook(selected, update, context)).rejects.toThrow(
+    'bookSources.badFile',
+  );
+  expect(enqueueBook).not.toHaveBeenCalled();
+  expect(context.updateCheckpoint).not.toHaveBeenCalled();
+  expect(rememberOriginal).not.toHaveBeenCalled();
+});
 it('cancels an active transfer on pause without importing a partial file', async () => {
   const controller = new AbortController();
   transfer.mockImplementationOnce(async () => {
@@ -99,7 +132,9 @@ it.each(['BOOK_AUTH', 'BOOK_LIMIT', 'BOOK_CHALLENGE'])(
   'does not retry a source refusal or disclose credentials (%s)',
   async code => {
     transfer.mockRejectedValueOnce({ code, message: 'private' });
-    await expect(downloadBook(job, update, context)).rejects.toThrow(
+    const failed = downloadBook(job, update, context);
+    await expect(failed).rejects.toBeInstanceOf(BookSourcePause);
+    await expect(failed).rejects.toThrow(
       /^bookPreview\.(auth|limit|challenge)$/,
     );
     expect(transfer).toHaveBeenCalledTimes(1);

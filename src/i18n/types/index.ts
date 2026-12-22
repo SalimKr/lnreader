@@ -3,6 +3,30 @@
  */
 
 export interface StringMap {
+  'bookSources.epubOnly': 'string';
+  'bookSources.languageFilter': 'string';
+  'bookSources.anyLanguage': 'string';
+  'bookSources.englishFilter': 'string';
+  'bookSources.arabicFilter': 'string';
+  'bookSources.pageOf': 'string';
+  'bookSources.page': 'string';
+  'bookSources.moreEditions': 'string';
+  'bookSources.sourceUnavailable': 'string';
+  'bookSources.sourcePaused': 'string';
+  'bookSources.resumeSource': 'string';
+  'bookSources.resumeFailed': 'string';
+  'bookSources.sourceResumed': 'string';
+  'bookSources.storedOriginal': 'string';
+  'bookSources.localEdition': 'string';
+  'bookSources.localCopy': 'string';
+  'bookSources.account': 'string';
+  'bookSources.sessionVerified': 'string';
+  'bookSources.diagnostics': 'string';
+  'bookSources.pageCount': 'string';
+  'bookSources.updatedResults': 'string';
+  'bookSources.searchHint': 'string';
+  'bookSources.badFile': 'string';
+  'bookSources.sourceCatalog': 'string';
   'bookSources.queueTitle': 'string';
   'bookSources.queueAdded': 'string';
   'bookSources.queueExisting': 'string';

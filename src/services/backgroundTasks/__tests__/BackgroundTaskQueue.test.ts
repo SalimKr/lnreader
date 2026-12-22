@@ -3,6 +3,7 @@ import NativeBackgroundTasks from '@modules/native-background-tasks';
 import { setMMKVObject } from '@utils/mmkv/mmkv';
 import { showToast } from '@utils/showToast';
 import { BackgroundTaskQueue } from '../BackgroundTaskQueue';
+import { BookSourcePause } from '../../books/errors';
 import { executeBackgroundTask } from '../executeTask';
 import { isOffline, observeInternet, OfflineError } from '../connectivity';
 
@@ -18,6 +19,7 @@ jest.mock('@modules/native-background-tasks', () => ({
     getTask: jest.fn(),
     getTasks: jest.fn().mockResolvedValue([]),
     postWarning: jest.fn(),
+    pauseBookForSource: jest.fn().mockResolvedValue(true),
     updateProgress: jest.fn().mockResolvedValue(undefined),
   },
 }));
@@ -97,6 +99,42 @@ describe('BackgroundTaskQueue completion notifications', () => {
       true,
       'lnreader-background-task:task:DOWNLOAD_BOOK',
     );
+  });
+
+  it('keeps a login-blocked edition paused and releases the worker instead of failing the task', async () => {
+    const queue = new BackgroundTaskQueue();
+    jest
+      .mocked(executeBackgroundTask)
+      .mockRejectedValueOnce(new BookSourcePause('Sign in'));
+    await queue.run(
+      'book',
+      {
+        name: 'DOWNLOAD_BOOK',
+        data: {
+          source: 'z-library',
+          key: 'abc',
+          id: '42',
+          hash: 'test',
+          title: 'Story',
+        },
+      },
+      undefined,
+      7,
+    );
+    expect(NativeBackgroundTasks.pauseBookForSource).toHaveBeenCalledWith(
+      'book',
+      'Sign in',
+      7,
+    );
+    expect(NativeBackgroundTasks.fail).not.toHaveBeenCalled();
+    expect(NativeBackgroundTasks.complete).not.toHaveBeenCalled();
+    expect(queue.getSnapshot()).toMatchObject([
+      {
+        id: 'book',
+        state: 'paused',
+        meta: { isRunning: false, progressText: 'Sign in' },
+      },
+    ]);
   });
 
   it('signals active translation when its background task is cancelled', async () => {

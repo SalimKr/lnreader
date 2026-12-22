@@ -26,6 +26,7 @@ import {
 } from './taskDefinitions';
 import { BACKGROUND_TASKS_STORE_KEY } from './constants';
 import { OfflineError } from './connectivity';
+import { BookSourcePause } from '../books/errors';
 
 const makeTemporaryId = () =>
   `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -312,6 +313,36 @@ export class BackgroundTaskQueue {
       );
     } catch (error) {
       if (!ownsTask() || this.interruptedTasks.get(taskId) === 'retry') return;
+      if (
+        error instanceof BookSourcePause &&
+        task.name === 'DOWNLOAD_BOOK' &&
+        !this.interruptedTasks.has(taskId) &&
+        NativeBackgroundTasks.pauseBookForSource
+      ) {
+        const paused = await NativeBackgroundTasks.pauseBookForSource(
+          taskId,
+          error.message,
+          attempt,
+        ).catch(() => false);
+        if (!ownsTask()) return;
+        if (paused) {
+          if (!this.interruptedTasks.has(taskId)) {
+            this.interrupt(taskId, 'pause');
+            this.store(
+              this.getSnapshot().map(row =>
+                row.id === taskId
+                  ? {
+                      ...row,
+                      meta: { ...row.meta, progressText: error.message },
+                    }
+                  : row,
+              ),
+              false,
+            );
+          }
+          return;
+        }
+      }
       if (error instanceof OfflineError && !this.interruptedTasks.has(taskId)) {
         this.interrupt(taskId, 'retry');
         await NativeBackgroundTasks.fail(

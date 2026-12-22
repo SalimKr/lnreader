@@ -115,6 +115,23 @@ class NativeBackgroundTasksModule : Module() {
             }
         }
 
+        // A source login, challenge or quota needs user action. Persist the
+        // reason and release the worker so later books can run independently.
+        AsyncFunction("pauseBookForSource") { taskId: String, message: String, attempt: Int ->
+            runBlocking(Dispatchers.IO) {
+                val task = dao.get(taskId)
+                val paused = task != null && task.type == "DOWNLOAD_BOOK" &&
+                    dao.finishRunningWithProgress(
+                        taskId, BackgroundTaskState.PAUSED, task.progress, message,
+                        System.currentTimeMillis(), attempt,
+                    ) > 0
+                if (paused) {
+                    TaskExecutionRegistry.complete(taskId, attempt, TaskExecutionResult.Success)
+                }
+                paused
+            }
+        }
+
         AsyncFunction("pause") { taskId: String ->
             runBlocking(Dispatchers.IO) {
                 requireTask(taskId)

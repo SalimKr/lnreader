@@ -8,31 +8,14 @@ import type {
 } from '../backgroundTasks/contracts';
 import { currentAdapter, enqueueBook } from '../bookPreview/library';
 import { detailPath } from '../bookPreview/adapter';
-import { originalDirectory } from './library';
+import { originalDirectory, savedOriginal, rememberOriginal } from './library';
+import { bookFailure, BookSourcePause } from './errors';
 import type { BookJob } from './jobs';
 import { resolveEdition } from './opds';
 
 export function fetchCatalog(url: string) {
   if (!NativeFile.opdsPage) throw new Error('catalog');
   return NativeFile.opdsPage(url);
-}
-
-export function transferFailure(error: unknown) {
-  const code = (error as { code?: string })?.code;
-  if (code === 'BOOK_AUTH') return getString('bookPreview.auth');
-  if (code === 'BOOK_CHALLENGE') return getString('bookPreview.challenge');
-  if (code === 'BOOK_LIMIT') return getString('bookPreview.limit');
-  if (code === 'BOOK_NETWORK') return getString('bookPreview.network');
-  if (
-    code === 'BOOK_UNAVAILABLE' ||
-    (error instanceof Error && error.message === 'unavailable')
-  ) {
-    return getString('bookPreview.unavailable');
-  }
-  if (error instanceof Error && error.message === 'import') {
-    return getString('bookPreview.importFailed');
-  }
-  return getString('bookPreview.invalid');
 }
 
 export async function downloadBook(
@@ -48,9 +31,22 @@ export async function downloadBook(
     update(meta => ({ ...meta, isRunning: true, progressText, progress }));
   const original = async () => {
     check();
-    if (checkpoint && /^[a-f0-9]{64}\.epub$/.test(checkpoint)) {
+    if (
+      checkpoint &&
+      /^[a-f0-9]{64}\.epub$/.test(checkpoint) &&
+      (job.source !== 'z-library' ||
+        !job.checksum ||
+        checkpoint === job.checksum + '.epub')
+    ) {
       const path = originalDirectory() + '/' + checkpoint;
       if (await NativeFile.exists(path)) return path;
+    }
+    if (job.source === 'z-library') {
+      const local = await savedOriginal(job);
+      if (local) {
+        status(getString('bookSources.localCopy'), 0.85);
+        return local;
+      }
     }
     const abort = () => {
       void NativeFile.interruptBook?.(job.key, false).catch(() => {});
@@ -86,11 +82,20 @@ export async function downloadBook(
           path = await NativeFile.transferBook(job.key, job.source, ref);
         } catch (error) {
           check();
-          if ((error as { code?: string })?.code !== 'BOOK_NETWORK') {
-            throw new Error(transferFailure(error));
+          const code = (error as { code?: string })?.code;
+          if (
+            job.source === 'z-library' &&
+            (code === 'BOOK_AUTH' ||
+              code === 'BOOK_CHALLENGE' ||
+              code === 'BOOK_LIMIT')
+          ) {
+            throw new BookSourcePause(bookFailure(error));
+          }
+          if (code !== 'BOOK_NETWORK') {
+            throw new Error(bookFailure(error));
           }
           await throwIfOffline();
-          if (attempt >= 2) throw new Error(transferFailure(error));
+          if (attempt >= 2) throw new Error(bookFailure(error));
           await backgroundDelay(2000 * 2 ** attempt, signal);
           continue;
         }
@@ -101,6 +106,12 @@ export async function downloadBook(
           path !== originalDirectory() + '/' + name
         ) {
           throw new Error(getString('bookSources.invalidEpub'));
+        }
+        if (job.source === 'z-library') {
+          if (job.checksum && name !== job.checksum + '.epub') {
+            throw new Error(getString('bookSources.badFile'));
+          }
+          rememberOriginal(job, name);
         }
         await context.updateCheckpoint(name);
         return path;

@@ -1,6 +1,6 @@
 import { fingerprint, publicPage } from './opds';
 export type BookSelection =
-  | { source: 'z-library'; id: string; hash: string }
+  | { source: 'z-library'; id: string; hash: string; checksum?: string }
   | { source: 'opds'; page: string; edition: string };
 export type BookJob = BookSelection & { title: string; key: string };
 
@@ -15,5 +15,15 @@ export function bookJob(title: string, selection: BookSelection): BookJob {
           page: publicPage(selection.page),
           edition: selection.edition,
         };
-  return { ...ref, key: fingerprint(JSON.stringify(ref)), title };
+  // A transfer's identity must remain stable for previously queued previews.
+  const key = fingerprint(JSON.stringify(ref));
+  if (
+    selection.source === 'z-library' &&
+    ref.source === 'z-library' &&
+    selection.checksum &&
+    /^[0-9a-f]{64}$/.test(selection.checksum)
+  ) {
+    ref.checksum = selection.checksum;
+  }
+  return { ...ref, key, title };
 }

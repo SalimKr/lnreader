@@ -7,6 +7,7 @@ import {
   updateAdapter,
 } from '../library';
 import { bundled } from '../adapter';
+import { savedOriginal, rememberOriginal } from '../../books/library';
 import published from '../../../../book-adapters/z-library.json';
 
 const mockEntries = new Map<string, unknown>();
@@ -51,6 +52,35 @@ beforeEach(() => {
     mockEntries.set('preview.book.' + uri.split('/').pop(), 5);
     return 5;
   });
+});
+
+it('recognizes a previous original and never reuses a stale mapping when the source digest changes', async () => {
+  const job = {
+    source: 'z-library' as const,
+    id: '11',
+    hash: 'abc',
+    key: 'test',
+    title: 'Test',
+  };
+  const name = 'c'.repeat(64) + '.epub';
+  const path = '/private/book-originals/' + name;
+  rememberOriginal(job, name);
+  const exists = jest.mocked(NativeFile.exists);
+  exists
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  await expect(savedOriginal(job)).resolves.toBe(path);
+  await expect(
+    savedOriginal({ ...job, checksum: 'a'.repeat(64) }),
+  ).resolves.toBeUndefined();
+  expect(exists).toHaveBeenLastCalledWith(
+    '/private/book-originals/' + 'a'.repeat(64) + '.epub',
+  );
+  mockEntries.clear();
+  await expect(
+    savedOriginal({ ...job, checksum: 'c'.repeat(64) }),
+  ).resolves.toBe(path);
 });
 
 it('does not start a second job while acquiring the first, and preserves IDs on duplicate import', async () => {

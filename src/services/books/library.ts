@@ -3,6 +3,7 @@ import { getNovelById } from '@database/queries/NovelQueries';
 import NativeFile from '@modules/native-file';
 import { MMKVStorage } from '@utils/mmkv/mmkv';
 import { NOVEL_STORAGE } from '@utils/Storages';
+import type { BookJob } from './jobs';
 
 // Keep Phase 0's content-addressed index so installed previews retain progress.
 export const originalKey = (file: string) =>
@@ -10,6 +11,26 @@ export const originalKey = (file: string) =>
 export const bookFolder = (id: number) => NOVEL_STORAGE + '/local/' + id;
 export const originalDirectory = () =>
   NativeFile.DocumentDirectoryPath + '/book-originals';
+
+type ZJob = Extract<BookJob, { source: 'z-library' }>;
+const sourceFileKey = (job: ZJob) => 'books.original.' + job.key;
+
+// Match earlier imports by their content digest, even if the source index is
+// missing. A changed digest takes precedence over a previous edition mapping.
+export async function savedOriginal(job: ZJob) {
+  const name = job.checksum
+    ? job.checksum + '.epub'
+    : MMKVStorage.getString(sourceFileKey(job));
+  if (!name || !/^[a-f0-9]{64}\.epub$/.test(name)) return;
+  const path = originalDirectory() + '/' + name;
+  if (await NativeFile.exists(path)) return path;
+}
+
+export function rememberOriginal(job: ZJob, name: string) {
+  if (/^[a-f0-9]{64}\.epub$/.test(name)) {
+    MMKVStorage.set(sourceFileKey(job), name);
+  }
+}
 
 export async function existingBook(file: string) {
   const id = MMKVStorage.getNumber(originalKey(file));
