@@ -116,6 +116,7 @@ export type BackgroundTask =
         novelId: number;
         novelName: string;
         chapterIds: number[];
+        bookTarget?: import('../books/jobs').BookTranslationTarget;
       };
     }
   | DownloadChapterTask;
@@ -153,6 +154,11 @@ export type TaskProgressUpdater = (
 ) => void;
 
 export type BackgroundTaskExecutionContext = {
+  enqueueBookTranslation?: (
+    id: number,
+    name: string,
+    target: import('../books/jobs').BookTranslationTarget,
+  ) => Promise<'queued' | 'duplicate' | undefined>;
   signal?: AbortSignal;
   checkpoint?: string;
   updateCheckpoint: (checkpoint: string) => Promise<void>;

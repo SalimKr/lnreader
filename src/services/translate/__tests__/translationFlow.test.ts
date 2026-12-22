@@ -231,6 +231,29 @@ it('resumes after a long cooldown without dropping pending chapters or rewriting
   expect(network).toHaveBeenCalledTimes(4);
 });
 
+it('keeps the approved language and refuses a change of book provider', async () => {
+  const job = {
+    ...novel,
+    chapterIds: [1],
+    bookTarget: { provider: 'gtx' as const, language: 'fr' },
+  };
+  const key = translationKey({ id: 1, pluginId: 'source' }, 1, {
+    ...settings,
+    translateTargetLanguage: 'fr',
+  });
+  files.set(getTranslationCachePath(key), cachedHtml);
+  await translateNovel(job, update, context);
+  expect(progress.at(-1)?.completionText).toContain('1 already cached');
+  await expect(
+    translateNovel(
+      { ...job, bookTarget: { provider: 'deepl', language: 'ar' } },
+      update,
+      context,
+    ),
+  ).rejects.toThrow();
+  expect(network).not.toHaveBeenCalled();
+});
+
 it('lists cached and undownloaded chapters separately when no work was needed', async () => {
   mockLookup.mockResolvedValueOnce({ id: 1, novelId: 1, isDownloaded: false });
   files.set(cachePath(2), cachedHtml);

@@ -9,6 +9,10 @@ import { isOffline, observeInternet, OfflineError } from '../connectivity';
 
 let mockStoredTasks: unknown[] = [];
 
+jest.mock('@database/queries/ChapterQueries', () => ({
+  getAllNovelChapters: async () => [{ id: 2 }, { id: 4 }],
+}));
+
 jest.mock('@modules/native-background-tasks', () => ({
   __esModule: true,
   default: {
@@ -74,6 +78,36 @@ describe('BackgroundTaskQueue completion notifications', () => {
   beforeEach(() => {
     mockStoredTasks = [];
     jest.clearAllMocks();
+  });
+
+  it('schedules all book chapters separately and deduplicates covered selections', async () => {
+    const queue = new BackgroundTaskQueue();
+    const target = { provider: 'gtx' as const, language: 'ar' };
+    expect(await queue.enqueueBookTranslation(3, 'Book', target)).toBe(
+      'queued',
+    );
+    expect(await queue.enqueueBookTranslation(3, 'Book', target, [4])).toBe(
+      'duplicate',
+    );
+    expect(NativeBackgroundTasks.enqueue).toHaveBeenCalledTimes(1);
+    const [name, body, , , , lane] = jest.mocked(NativeBackgroundTasks.enqueue)
+      .mock.calls[0];
+    expect(name).toBe('TRANSLATE_NOVEL');
+    expect(lane).not.toBe('lnreader-background-task:task:DOWNLOAD_BOOK');
+    expect(JSON.parse(body).data).toEqual({
+      novelId: 3,
+      novelName: 'Book',
+      chapterIds: [2, 4],
+      bookTarget: target,
+    });
+    expect(
+      await queue.enqueueBookTranslation(
+        3,
+        'Book',
+        { ...target, language: 'fr' },
+        [4],
+      ),
+    ).toBe('queued');
   });
 
   it('persists only one copy of an active edition and uses a separate ebook queue', async () => {

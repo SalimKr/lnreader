@@ -5,6 +5,7 @@ import { getString } from '@i18n/translations';
 import { getChapter } from '@database/queries/ChapterQueries';
 import { getNovelById } from '@database/queries/NovelQueries';
 import type {
+  BackgroundTask,
   BackgroundTaskExecutionContext,
   TaskProgressUpdater,
 } from '@services/backgroundTasks/contracts';
@@ -28,7 +29,8 @@ export const translateNovel = async (
   {
     novelId,
     chapterIds,
-  }: { novelId: number; novelName: string; chapterIds: number[] },
+    bookTarget,
+  }: Extract<BackgroundTask, { name: 'TRANSLATE_NOVEL' }>['data'],
   setMeta: TaskProgressUpdater,
   { signal }: BackgroundTaskExecutionContext,
 ) => {
@@ -42,9 +44,20 @@ export const translateNovel = async (
     throw new Error('Novel not found: ' + novelId);
   }
 
-  const translateSettings =
+  const settings =
     getMMKVObject<TranslateSettings>(TRANSLATE_SETTINGS) ??
     initialTranslateSettings;
+  // Never redirect an approved book to a different provider on retry.
+  if (
+    bookTarget &&
+    (!settings.translateEnabled ||
+      (settings.translateProvider ?? 'gtx') !== bookTarget.provider)
+  ) {
+    throw new Error(getString('bookSources.translationUnavailable'));
+  }
+  const translateSettings = bookTarget
+    ? { ...settings, translateTargetLanguage: bookTarget.language }
+    : settings;
   if (!translateSettings.translateEnabled) {
     throw new Error('Translation is not enabled in settings.');
   }

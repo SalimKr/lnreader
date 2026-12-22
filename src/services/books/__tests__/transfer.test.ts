@@ -24,7 +24,7 @@ jest.mock('../../bookPreview/library', () => ({
   currentAdapter: () => require('../../bookPreview/adapter').bundled,
   enqueueBook: jest.fn(async (acquire: () => Promise<string>) => {
     await acquire();
-    return { name: 'Book' };
+    return { id: 7, name: 'Book' };
   }),
 }));
 jest.mock('../library', () => ({
@@ -162,4 +162,36 @@ it('uses a fresh anonymous OPDS acquisition link and refuses a remote result as 
     'https://catalog.example.org/a.epub?token=new',
   );
   expect(enqueueBook).not.toHaveBeenCalled();
+});
+it('only hands off verified imports on request and persists no credentials', async () => {
+  const enqueueBookTranslation = jest.fn().mockResolvedValue('queued');
+  await downloadBook(job, update, { ...context, enqueueBookTranslation });
+  expect(enqueueBookTranslation).not.toHaveBeenCalled();
+  const target = {
+    provider: 'gtx' as const,
+    language: 'ar',
+    apiKey: 'never persist',
+  };
+  const explicit = bookJob('Test', job, target);
+  expect(explicit.key).toBe(job.key);
+  expect(JSON.stringify(explicit)).not.toContain('never persist');
+  await downloadBook(explicit, update, { ...context, enqueueBookTranslation });
+  expect(enqueueBookTranslation).toHaveBeenCalledWith(7, 'Book', {
+    provider: 'gtx',
+    language: 'ar',
+  });
+  expect(meta.completionText).toBe('bookSources.readyToTranslate');
+});
+it('keeps a successful import when the translation queue fails and skips failed imports', async () => {
+  const enqueueBookTranslation = jest
+    .fn()
+    .mockRejectedValue(new Error('storage'));
+  const explicit = bookJob('Test', job, { provider: 'gtx', language: 'ar' });
+  await downloadBook(explicit, update, { ...context, enqueueBookTranslation });
+  expect(meta.completionText).toBe('bookSources.readyWithoutTranslation');
+  jest.mocked(enqueueBook).mockRejectedValueOnce(new Error('invalid'));
+  await expect(
+    downloadBook(explicit, update, { ...context, enqueueBookTranslation }),
+  ).rejects.toThrow('bookPreview.importFailed');
+  expect(enqueueBookTranslation).toHaveBeenCalledTimes(1);
 });

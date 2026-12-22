@@ -147,11 +147,34 @@ export async function downloadBook(
       signal,
     );
     check();
+    // The verified book stays usable even if scheduling translation fails.
+    // Wait for queue persistence only. The translation worker runs independently.
+    let message:
+      | 'bookPreview.ready'
+      | 'bookSources.readyToTranslate'
+      | 'bookSources.readyWithoutTranslation' = 'bookPreview.ready';
+    if (job.translation) {
+      message = 'bookSources.readyWithoutTranslation';
+      try {
+        if (
+          await context.enqueueBookTranslation?.(
+            book.id,
+            book.name,
+            job.translation,
+          )
+        ) {
+          message = 'bookSources.readyToTranslate';
+        }
+      } catch {
+        // Completion tells the reader how to retry without another transfer.
+      }
+      check();
+    }
     update(meta => ({
       ...meta,
       isRunning: false,
       progress: 1,
-      completionText: getString('bookPreview.ready', { title: book.name }),
+      completionText: getString(message, { title: book.name }),
     }));
   } catch {
     throw new Error(getString('bookPreview.importFailed'));

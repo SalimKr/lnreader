@@ -3,6 +3,20 @@
  */
 
 export interface StringMap {
+  'bookSources.books': 'string';
+  'bookSources.translationQueued': 'string';
+  'bookSources.translationPending': 'string';
+  'bookSources.readyToTranslate': 'string';
+  'bookSources.readyWithoutTranslation': 'string';
+  'bookSources.translationUnavailable': 'string';
+  'bookSources.downloadTranslate': 'string';
+  'bookSources.translateBook': 'string';
+  'bookSources.translateSelected': 'string';
+  'bookSources.confirmTranslate': 'string';
+  'bookSources.translationSettings': 'string';
+  'bookSources.gridView': 'string';
+  'bookSources.listView': 'string';
+  'bookSources.backToResults': 'string';
   'bookSources.epubOnly': 'string';
   'bookSources.languageFilter': 'string';
   'bookSources.anyLanguage': 'string';
