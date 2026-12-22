@@ -14,6 +14,7 @@ export const ACTIVE_BACKGROUND_TASK_STATES = new Set([
 ]);
 
 const MULTIPLICABLE_TASKS: BackgroundTask['name'][] = [
+  'DOWNLOAD_BOOK',
   'DOWNLOAD_CHAPTER',
   'IMPORT_EPUB',
   'EXPORT_EPUB',
@@ -195,6 +196,8 @@ export const willTaskWaitInQueue = (
 
 export const getBackgroundTaskTitle = (task: BackgroundTask) => {
   switch (task.name) {
+    case 'DOWNLOAD_BOOK':
+      return getString('bookSources.queueTitle', { title: task.data.title });
     case 'DOWNLOAD_CHAPTER':
       return `${getString('notifications.DOWNLOAD_CHAPTER')}: ${
         task.data.novelName

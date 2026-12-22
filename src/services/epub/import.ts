@@ -62,7 +62,12 @@ async function discardPending(id: number, pending: string) {
 async function importOne(
   { uri, filename }: EpubImportFile,
   setMeta: TaskProgressUpdater,
+  signal?: AbortSignal,
 ): Promise<number> {
+  const check = () => {
+    if (signal?.aborted) throw new Error('cancelled');
+  };
+  check();
   setMeta(meta => ({ ...meta, isRunning: true, progress: 0 }));
   const token = Date.now() + '-' + ++sequence;
   const file = await preserve(uri, token);
@@ -79,6 +84,7 @@ async function importOne(
   try {
     await NativeFile.mkdir(root);
     await NativeZipArchive.unzip(file, root);
+    check();
     const novel = await epub.parseNovelAndChapters(root);
     if (!novel.chapters?.length) {
       throw new Error(getString('bookSources.invalidEpub'));
@@ -118,6 +124,7 @@ async function importOne(
     const report = createImportProgressReporter(setMeta);
     const releaseTime = dayjs().toISOString();
     for (const [position, chapter] of novel.chapters.entries()) {
+      check();
       const path = epubPath(root, chapter.path);
       const text = await NativeFile.readFile(path);
       const name =
@@ -149,6 +156,7 @@ async function importOne(
       report(position + 1, novel.chapters.length, name);
     }
     await NativeFile.writeFile(folder + '/.original', key);
+    check();
     MMKVStorage.set(key, id);
     // Publish the finished book and Local category together, without holding a
     // database transaction across native file I/O.
@@ -174,8 +182,12 @@ async function importOne(
 }
 
 // Serialize imports from both entry points, independently of the translation queue.
-export function importEpub(file: EpubImportFile, setMeta: TaskProgressUpdater) {
-  const result = tail.then(() => importOne(file, setMeta));
+export function importEpub(
+  file: EpubImportFile,
+  setMeta: TaskProgressUpdater,
+  signal?: AbortSignal,
+) {
+  const result = tail.then(() => importOne(file, setMeta, signal));
   tail = result.then(
     () => {},
     () => {},

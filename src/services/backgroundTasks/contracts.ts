@@ -85,6 +85,7 @@ export type ChapterDownload = {
 };
 
 export type BackgroundTask =
+  | { name: 'DOWNLOAD_BOOK'; data: import('../books/jobs').BookJob }
   | { name: 'IMPORT_EPUB'; data: { files: EpubImportFile[] } }
   | { name: 'EXPORT_EPUB'; data: EpubExportData }
   | {

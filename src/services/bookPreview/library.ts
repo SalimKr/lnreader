@@ -2,6 +2,7 @@ import { getNovelById } from '@database/queries/NovelQueries';
 import NativeFile from '@modules/native-file';
 import { epub } from '@modules/nitro-epub';
 import { importEpub } from '@services/epub/import';
+import type { TaskProgressUpdater } from '@services/backgroundTasks/contracts';
 import { MMKVStorage } from '@utils/mmkv/mmkv';
 import {
   existingBook,
@@ -80,20 +81,28 @@ async function createControl(dir: string) {
   }
 }
 
-// Keep the preview's foreground transfers serialized independently of translation.
-// The durable WorkManager download queue belongs to Phase 2.
+// Keep local control imports and downloaded originals on one import lane.
 let tail = Promise.resolve();
-export function enqueueBook(acquire?: () => Promise<string>) {
+export function enqueueBook(
+  acquire?: () => Promise<string>,
+  progress: TaskProgressUpdater = () => {},
+  signal?: AbortSignal,
+) {
   const result = tail.then(async () => {
     const dir = originalDirectory();
     await NativeFile.mkdir(dir);
     const file = acquire ? await acquire() : await createControl(dir);
+    if (signal?.aborted) throw new Error('cancelled');
     try {
       const existing = await existingBook(file);
       const book =
         existing ??
         (await verifyImport(
-          await importEpub({ uri: file, filename: 'book.epub' }, () => {}),
+          await importEpub(
+            { uri: file, filename: 'book.epub' },
+            progress,
+            signal,
+          ),
         ));
       MMKVStorage.set(lastKey, book.id);
       return book;

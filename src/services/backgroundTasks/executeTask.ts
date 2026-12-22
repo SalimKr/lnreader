@@ -25,6 +25,10 @@ export const executeBackgroundTask = async (
   context: BackgroundTaskExecutionContext,
 ) => {
   switch (task.name) {
+    case 'DOWNLOAD_BOOK': {
+      const { downloadBook } = await import('../books/transfer');
+      return downloadBook(task.data, updateProgress, context);
+    }
     case 'IMPORT_EPUB':
       return importEpubBatch(task.data, updateProgress);
     case 'EXPORT_EPUB':

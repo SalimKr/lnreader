@@ -3,6 +3,27 @@
  */
 
 export interface StringMap {
+  'bookSources.queueTitle': 'string';
+  'bookSources.queueAdded': 'string';
+  'bookSources.queueExisting': 'string';
+  'bookSources.queueOpen': 'string';
+  'bookSources.transferProgress': 'string';
+  'bookSources.preparingBook': 'string';
+  'bookSources.retryBook': 'string';
+  'bookSources.queueError': 'string';
+  'bookSources.catalog': 'string';
+  'bookSources.catalogUrl': 'string';
+  'bookSources.openCatalog': 'string';
+  'bookSources.gutenberg': 'string';
+  'bookSources.catalogError': 'string';
+  'bookSources.catalogEmpty': 'string';
+  'bookSources.searchCatalog': 'string';
+  'bookSources.backCatalog': 'string';
+  'bookSources.catalogNext': 'string';
+  'bookSources.sourceMain': 'string';
+  'bookSources.catalogNote': 'string';
+  'bookSources.section': 'string';
+  'bookSources.importingBook': 'string';
   'bookSources.offlineSetting': 'string';
   'bookSources.offlineHint': 'string';
   'bookSources.retryDescription': 'string';
