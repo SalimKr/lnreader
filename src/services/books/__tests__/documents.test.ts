@@ -1,7 +1,15 @@
 import NativeFile from '@modules/native-file';
-import { prepareDocument, splitText } from '../documents';
+import { prepareDocument } from '../documents';
 import { kindleChapter, kindleVersion } from '../kindle';
 import { bookFormat } from '../formats';
+
+const mockOpen = jest.fn();
+jest.mock('expo-file-system', () => ({
+  File: class {
+    open = mockOpen;
+  },
+  FileMode: { ReadOnly: 'r' },
+}));
 
 jest.mock('@modules/native-file', () => ({
   __esModule: true,
@@ -38,13 +46,64 @@ it('retains page order and image-only PDF pages as local reader chapters', async
     '<img src="page-6.jpg" alt=""/>',
   );
 });
-it('splits long plain text without dropping text or interpreting embedded markup', () => {
-  const chunks = splitText('x'.repeat(15999) + '🌙' + 'y'.repeat(19000));
-  expect(chunks.join('').replace(/<[^>]+>/g, '')).toBe(
-    'x'.repeat(15999) + '🌙' + 'y'.repeat(19000),
+function mockText(...chunks: Uint8Array[]) {
+  const close = jest.fn();
+  const readBytes = jest.fn(async () => chunks.shift() ?? new Uint8Array());
+  mockOpen.mockReturnValue({ close, readBytes });
+  return { close, readBytes };
+}
+it('streams and escapes TXT across byte, CRLF and chapter boundaries', async () => {
+  const text = 'x'.repeat(15999) + '🌙' + 'ي'.repeat(70000);
+  const raw = new TextEncoder().encode('\uFEFF' + text);
+  const reader = mockText(
+    raw.slice(0, 16003),
+    raw.slice(16003, 16005),
+    raw.slice(16005, 65535),
+    raw.slice(65535, 131071),
+    raw.slice(131071),
   );
-  expect(splitText('مرحبا\n\n<img src="url">')[0]).toContain('&lt;img');
-  expect(() => splitText('\0')).toThrow();
+  await prepareDocument('/book.txt', 'txt', '/tmp', jest.fn());
+  const html = jest
+    .mocked(NativeFile.writeFile)
+    .mock.calls.map(([, part]) => part);
+  expect(html.join('').replace(/<[^>]+>/g, '')).toBe(text);
+  expect(html.length).toBeGreaterThan(4);
+  expect(reader.readBytes).toHaveBeenCalledWith(65536);
+  expect(reader.close).toHaveBeenCalledTimes(1);
+  expect(NativeFile.readFile).not.toHaveBeenCalled();
+  mockText(
+    new TextEncoder().encode('مرحبا\r'),
+    new TextEncoder().encode('\nالعالم\r\n\r\n<img>'),
+  );
+  await prepareDocument('/book.txt', 'txt', '/tmp', jest.fn());
+  expect(NativeFile.writeFile).toHaveBeenLastCalledWith(
+    '/tmp/1.html',
+    '<p dir="auto">مرحبا العالم</p>\n<p dir="auto">&lt;img&gt;</p>',
+  );
+});
+it('closes the text handle on cancellation or invalid input', async () => {
+  const reader = mockText(new Uint8Array(65536).fill(65), new Uint8Array([66]));
+  const stop = jest
+    .fn()
+    .mockImplementationOnce(() => {})
+    .mockImplementation(() => {
+      throw new Error('cancelled');
+    });
+  await expect(
+    prepareDocument('/book.txt', 'txt', '/tmp', stop),
+  ).rejects.toThrow('cancelled');
+  expect(reader.close).toHaveBeenCalledTimes(1);
+  expect(reader.readBytes).toHaveBeenCalledTimes(1);
+  expect(NativeFile.writeFile).not.toHaveBeenCalled();
+  for (const input of ['', '  \n', 'abc\0def']) {
+    const invalid = mockText(new TextEncoder().encode(input));
+    await expect(
+      prepareDocument('/book.txt', 'txt', '/tmp', jest.fn()),
+    ).rejects.toThrow('book');
+    expect(invalid.close).toHaveBeenCalledTimes(1);
+  }
+});
+it('distinguishes supported MIME types', () => {
   expect(bookFormat('application/pdf; charset=UTF-8')).toBe('pdf');
   expect(bookFormat('application/zip')).toBeUndefined();
 });

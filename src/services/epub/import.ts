@@ -145,11 +145,12 @@ async function importOne(
       ...meta,
       progressText: getString('advancedSettingsScreen.importStaticFiles'),
     }));
-    const assets = await copyAssets(root, folder, [
-      ...novel.imagePaths,
-      ...novel.cssPaths,
-      novel.cover || '',
-    ]);
+    const assets = await copyAssets(
+      root,
+      folder,
+      [...novel.imagePaths, ...novel.cssPaths, novel.cover || ''],
+      check,
+    );
     const cover = assets.uri(novel.cover || '');
     const report = createImportProgressReporter(setMeta);
     const releaseTime = dayjs().toISOString();

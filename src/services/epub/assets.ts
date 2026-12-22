@@ -36,14 +36,26 @@ export async function copyAssets(
   root: string,
   folder: string,
   paths: string[],
+  check: () => void,
 ) {
   const assets = new Map<string, string>();
+  const directories = new Set<string>();
   for (const raw of paths) {
+    check();
     if (!raw) continue;
     const src = epubPath(root, raw);
-    if (assets.has(src) || !(await NativeFile.exists(src))) continue;
+    if (assets.has(src)) continue;
+    if (!(await NativeFile.exists(src))) {
+      assets.set(src, '');
+      continue;
+    }
     const dest = folder + '/assets' + src.slice(root.length);
-    await NativeFile.mkdir(dest.slice(0, dest.lastIndexOf('/')));
+    const directory = dest.slice(0, dest.lastIndexOf('/'));
+    if (!directories.has(directory)) {
+      await NativeFile.mkdir(directory);
+      directories.add(directory);
+    }
+    check();
     await NativeFile.copyFile(src, dest);
     assets.set(
       src,

@@ -1,7 +1,7 @@
 import NativeFile from '@modules/native-file';
 import NativeZipArchive from '@modules/native-zip-archive';
 import { importEpub, importEpubBatch } from '../import';
-import { epubPath } from '../assets';
+import { copyAssets, epubPath } from '../assets';
 import { plainDescription } from '../description';
 
 const mockStorage = new Map<string, number>();
@@ -168,6 +168,32 @@ it('reports a failed file by name and continues the import batch', async () => {
   ).rejects.toThrow('bad.epub');
   expect(mockParse).toHaveBeenCalledTimes(2);
   expect(mockStorage.get('preview.book.test.epub')).toBe(9);
+});
+
+it('creates each asset directory once and skips duplicate files and missing paths', async () => {
+  const paths = ['a.jpg', 'b.jpg', 'a.jpg', 'missing', 'missing'].map(
+    name => '/root/art/' + name,
+  );
+  const images = await copyAssets('/root', '/book', paths, jest.fn());
+  expect(NativeFile.exists).toHaveBeenCalledTimes(3);
+  expect(NativeFile.mkdir).toHaveBeenCalledTimes(1);
+  expect(NativeFile.copyFile).toHaveBeenCalledTimes(2);
+  expect(images.uri(paths[3])).toBe('');
+});
+
+it('stops copying on cancellation, cleans pending data and permits a new import', async () => {
+  const controller = new AbortController();
+  jest.mocked(NativeFile.copyFile).mockImplementationOnce(async () => {
+    controller.abort();
+  });
+  await expect(importEpub(file, update, controller.signal)).rejects.toThrow(
+    'cancelled',
+  );
+  expect(NativeFile.copyFile).toHaveBeenCalledTimes(1);
+  expect(mockStorage.size).toBe(0);
+  expect(NativeFile.unlink).toHaveBeenCalledWith('/books/local/9');
+  expect(mockQuery).toHaveBeenCalledWith('DELETE FROM Novel WHERE id=?', [9]);
+  await expect(importEpub(file, update)).resolves.toBe(9);
 });
 
 it('confines decoded asset paths and converts OPF markup to text', () => {

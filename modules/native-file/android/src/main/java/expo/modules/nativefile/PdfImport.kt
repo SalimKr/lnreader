@@ -20,7 +20,7 @@ internal object PdfImport {
         PDFBoxResourceLoader.init(context.applicationContext)
         val memory = MemoryUsageSetting.setupMixed(16L * 1024 * 1024).setTempDir(context.cacheDir)
         val images = mutableListOf<Int>()
-        return PDDocument.load(file, memory).use { doc ->
+        val metadata = PDDocument.load(file, memory).use { doc ->
             require(!doc.isEncrypted && doc.currentAccessPermission.canExtractContent())
             val count = doc.numberOfPages
             require(count > 0)
@@ -40,7 +40,6 @@ internal object PdfImport {
             for (page in 1..count) {
                 if (!File(output, "page-$page.txt").isFile) images.add(page)
             }
-            if (images.isNotEmpty()) renderImages(file, output, images)
             mapOf(
                 "pages" to count,
                 "title" to doc.documentInformation.title.orEmpty(),
@@ -48,6 +47,9 @@ internal object PdfImport {
                 "images" to images
             )
         }
+        // Release PDFBox and its scratch storage before allocating page bitmaps.
+        if (images.isNotEmpty()) renderImages(file, output, images)
+        return metadata
     }
 
     // Preserve image-only pages for offline reading. No OCR or network service.

@@ -1,4 +1,4 @@
-import { File } from 'expo-file-system';
+import { File, FileMode } from 'expo-file-system';
 import { initKf8File, initMobiFile } from '@lingo-reader/mobi-parser';
 import NativeFile from '@modules/native-file';
 import { getString } from '@i18n/translations';
@@ -18,33 +18,80 @@ function paragraphs(value: string) {
     .map(
       block =>
         '<p dir="auto">' +
-        escapeText(block.trim()).replace(/\s*\n\s*/g, ' ') +
+        escapeText(
+          block
+            .split('\n')
+            .map(line => line.trim())
+            .join(' '),
+        ) +
         '</p>',
     )
     .join('\n');
 }
-export function splitText(text: string) {
-  if (!text.trim() || text.includes('\0')) throw new Error('book');
-  const parts: string[] = [];
-  const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  let start = 0;
-  while (start < normalized.length) {
-    let end = Math.min(start + 16000, normalized.length);
-    if (end < normalized.length) {
-      for (const separator of ['\n\n', '\n', ' ']) {
-        const stop = normalized.lastIndexOf(separator, end);
-        if (stop > start + 8000) {
-          end = stop;
-          break;
-        }
-      }
-      if (/[\uD800-\uDBFF]/.test(normalized[end - 1])) end--;
-    }
-    const part = normalized.slice(start, end).trim();
-    if (part) parts.push(paragraphs(part));
-    start = end;
+const PART_SIZE = 16000;
+
+// Keep separator searches inside one chapter, even for books without spaces.
+function partEnd(text: string) {
+  const window = text.slice(0, PART_SIZE + 2);
+  for (const separator of ['\n\n', '\n', ' ']) {
+    const stop = window.lastIndexOf(separator, PART_SIZE);
+    if (stop > PART_SIZE / 2) return stop;
   }
-  return parts;
+  return /[\uD800-\uDBFF]/.test(text[PART_SIZE - 1])
+    ? PART_SIZE - 1
+    : PART_SIZE;
+}
+
+// Keep a trailing multi-byte character or CR until the next read. This also
+// works on Android decoders that do not implement streaming TextDecoder.
+function safeEnd(bytes: Uint8Array) {
+  const last = bytes.length - 1;
+  if (bytes[last] === 13) return last;
+  if (bytes[last] < 128) return bytes.length;
+  let start = last;
+  while (start > 0 && last - start < 3 && (bytes[start] & 0xc0) === 0x80) {
+    start--;
+  }
+  return start;
+}
+
+async function prepareText(
+  file: string,
+  check: () => void,
+  write: (html: string) => Promise<void>,
+) {
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  const reader = new File('file://' + file).open(FileMode.ReadOnly);
+  let carry = new Uint8Array(0);
+  let text = '';
+  try {
+    for (;;) {
+      check();
+      const bytes = await reader.readBytes(64 * 1024);
+      const done = !bytes.length;
+      const buffer = carry.length
+        ? new Uint8Array(carry.length + bytes.length)
+        : bytes;
+      if (carry.length) {
+        buffer.set(carry);
+        buffer.set(bytes, carry.length);
+      }
+      const end = done ? buffer.length : safeEnd(buffer);
+      carry = buffer.slice(end);
+      const chunk = decoder.decode(buffer.subarray(0, end));
+      if (chunk.includes('\0')) throw new Error('book');
+      text += chunk.replace(/\r\n?/g, '\n');
+      while (text.length > PART_SIZE + 1 || (done && text.length)) {
+        const stop = text.length > PART_SIZE ? partEnd(text) : text.length;
+        const part = text.slice(0, stop).trim();
+        if (part) await write(paragraphs(part));
+        text = text.slice(stop);
+      }
+      if (done) break;
+    }
+  } finally {
+    reader.close();
+  }
 }
 
 export async function prepareDocument(
@@ -77,8 +124,7 @@ export async function prepareDocument(
     });
   }
   if (format === 'txt') {
-    const text = await NativeFile.readFile(file);
-    for (const part of splitText(text)) await write(part);
+    await prepareText(file, check, write);
   } else if (format === 'pdf') {
     if (!NativeFile.preparePdf) throw new Error('pdf');
     const pdf = await NativeFile.preparePdf(file, root);
