@@ -106,7 +106,8 @@ const DownloadQueue = ({ navigation }: TaskQueueScreenProps) => {
                 <Text style={{ color: theme.onSurface }}>{item.meta.name}</Text>
                 {offline &&
                 item.state !== 'paused' &&
-                (item.task.name === 'DOWNLOAD_CHAPTER' ||
+                (item.task.name === 'DOWNLOAD_BOOK' ||
+                  item.task.name === 'DOWNLOAD_CHAPTER' ||
                   item.task.name === 'TRANSLATE_NOVEL') ? (
                   <Text style={{ color: theme.onSurfaceVariant }}>
                     {getString('translation.waitingForConnection')}
@@ -128,6 +129,23 @@ const DownloadQueue = ({ navigation }: TaskQueueScreenProps) => {
                   ]}
                 />
               </View>
+              {item.task.name === 'DOWNLOAD_BOOK' &&
+              !item.id.startsWith('pending-') ? (
+                <IconButtonV2
+                  accessibilityLabel={getString(
+                    item.state === 'paused' ? 'common.resume' : 'common.pause',
+                  )}
+                  name={item.state === 'paused' ? 'play' : 'pause'}
+                  onPress={() =>
+                    void backgroundTasks
+                      .setBookPaused(item.id, item.state !== 'paused')
+                      .catch(() =>
+                        showToast(getString('bookSources.queueError')),
+                      )
+                  }
+                  theme={theme}
+                />
+              ) : null}
               <IconButtonV2
                 accessibilityLabel={`${getString('common.cancel')} ${
                   item.meta.name

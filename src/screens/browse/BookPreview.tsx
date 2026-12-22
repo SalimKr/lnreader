@@ -15,6 +15,10 @@ import { useTheme } from '@hooks/persisted';
 import { getString } from '@i18n/translations';
 import NativeFile from '@modules/native-file';
 import type { BookPreviewProps } from '@navigators/types';
+import { useBackgroundTasks } from '@hooks/persisted/useBackgroundTasks';
+import { backgroundTasks } from '@services/backgroundTasks';
+import { bookJob, type BookSelection } from '@services/books/jobs';
+import CatalogBrowser from './CatalogBrowser';
 import {
   makeSource,
   origin,
@@ -60,13 +64,17 @@ function info(book: Edition) {
 export default function BookPreview({ navigation }: BookPreviewProps) {
   const theme = useTheme();
   const [adapter, setAdapter] = useState(currentAdapter);
+  const [catalog, setCatalog] = useState(false);
+  const count = useBackgroundTasks(
+    tasks => tasks.filter(row => row.task.name === 'DOWNLOAD_BOOK').length,
+  );
   const [web, setWeb] = useState(false);
   const [query, setQuery] = useState('Pride and Prejudice');
   const [results, setResults] = useState<Edition[]>([]);
   const [selection, setSelection] = useState<Edition>();
   const [page, setPage] = useState(1);
   const [term, setTerm] = useState('');
-  const [last, setLast] = useState(lastImport);
+  const last = lastImport();
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const lock = useRef(false);
@@ -124,12 +132,35 @@ export default function BookPreview({ navigation }: BookPreviewProps) {
     });
   }
 
-  function acquire(item?: Edition) {
+  function queue(title: string, ref: BookSelection) {
     return run(async () => {
-      const book = await enqueueBook(
-        item ? () => source.download(item) : undefined,
-      );
-      setLast(book);
+      try {
+        const result = await backgroundTasks.enqueueBook(bookJob(title, ref));
+        setMessage(
+          getString(
+            result === 'queued'
+              ? 'bookSources.queueAdded'
+              : result === 'duplicate'
+                ? 'bookSources.queueExisting'
+                : 'bookSources.queueError',
+          ),
+        );
+      } catch {
+        setMessage(getString('bookSources.queueError'));
+      }
+    });
+  }
+
+  function acquire(item?: Edition) {
+    if (item) {
+      return queue(item.title, {
+        source: 'z-library',
+        id: item.id,
+        hash: item.hash,
+      });
+    }
+    return run(async () => {
+      const book = await enqueueBook();
       setSelection(undefined);
       setMessage(getString('bookPreview.ready', { title: book.name }));
     }, true);
@@ -191,7 +222,11 @@ export default function BookPreview({ navigation }: BookPreviewProps) {
         title={getString('bookPreview.title')}
         theme={theme}
         handleGoBack={() =>
-          selection ? setSelection(undefined) : navigation.goBack()
+          catalog
+            ? setCatalog(false)
+            : selection
+              ? setSelection(undefined)
+              : navigation.goBack()
         }
       />
       <ScrollView
@@ -200,11 +235,44 @@ export default function BookPreview({ navigation }: BookPreviewProps) {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.row}>
-          <Text style={[styles.header, ink]}>
-            {getString('bookPreview.provider', { version: adapter.version })}
-          </Text>
-          <Chip compact>{getString('bookPreview.preview')}</Chip>
+          <Chip
+            selected={!catalog}
+            disabled={disabled}
+            onPress={() => {
+              setMessage('');
+              setCatalog(false);
+            }}
+          >
+            {getString('bookSources.sourceMain')}
+          </Chip>
+          <Chip
+            selected={catalog}
+            disabled={disabled}
+            onPress={() => {
+              setMessage('');
+              setCatalog(true);
+            }}
+          >
+            {getString('bookSources.catalog')}
+          </Chip>
         </View>
+        <Button
+          mode="outlined"
+          icon="tray-arrow-down"
+          onPress={() =>
+            navigation.navigate('MoreStack', { screen: 'TaskQueue' })
+          }
+        >
+          {getString('bookSources.queueOpen', { count })}
+        </Button>
+        {!catalog && (
+          <View style={styles.row}>
+            <Text style={[styles.header, ink]}>
+              {getString('bookPreview.provider', { version: adapter.version })}
+            </Text>
+            <Chip compact>{getString('bookPreview.preview')}</Chip>
+          </View>
+        )}
         {!!(busy || message) && (
           <View
             style={[styles.status, { backgroundColor: theme.surfaceVariant }]}
@@ -239,172 +307,192 @@ export default function BookPreview({ navigation }: BookPreviewProps) {
             {getString('bookPreview.open')}
           </Button>
         )}
-        {selection ? (
-          <Card mode="contained">
-            <Card.Content style={styles.content}>
-              {!!selection.cover && (
-                <Image
-                  source={{ uri: selection.cover }}
-                  style={styles.art}
-                  resizeMode="contain"
-                />
-              )}
-              <Text selectable style={[styles.title, ink]}>
-                {selection.title}
-              </Text>
-              <Text selectable style={muted}>
-                {info(selection)}
-              </Text>
-              {!!selection.identifier && (
-                <Text selectable style={muted}>
-                  {selection.identifier}
-                </Text>
-              )}
-              {selection.format === 'epub' ? (
-                <>
-                  <Text style={muted}>{getString('bookPreview.consent')}</Text>
-                  <Button
-                    disabled={disabled}
-                    mode="contained"
-                    icon="download"
-                    onPress={() => acquire(selection)}
-                  >
-                    {getString('bookPreview.download')}
-                  </Button>
-                </>
-              ) : (
-                <Text style={ink}>{getString('bookPreview.unsupported')}</Text>
-              )}
-              <Button
-                disabled={disabled}
-                onPress={() => {
-                  setSelection(undefined);
-                  setMessage('');
-                }}
-              >
-                {getString('bookPreview.back')}
-              </Button>
-              {!!selection.description && (
-                <Text selectable style={[styles.body, ink]}>
-                  {selection.description}
-                </Text>
-              )}
-            </Card.Content>
-          </Card>
+        {catalog ? (
+          <CatalogBrowser
+            queue={queue}
+            disabled={disabled}
+            onPage={() => {
+              setMessage('');
+              scroll.current?.scrollTo({ y: 0, animated: false });
+            }}
+          />
         ) : (
           <>
-            <TextInput
-              label={getString('bookPreview.query')}
-              value={query}
-              onChangeText={setQuery}
-              mode="outlined"
-              returnKeyType="search"
-              onSubmitEditing={() => search(query)}
-            />
-            <View style={styles.row}>
-              <Button
-                mode="contained"
-                disabled={disabled || !query.trim()}
-                icon="magnify"
-                onPress={() => search(query)}
-              >
-                {getString('bookPreview.search')}
-              </Button>
-              <Button
-                mode="outlined"
-                disabled={disabled}
-                onPress={() => search('')}
-              >
-                {getString('bookPreview.popular')}
-              </Button>
-            </View>
-          </>
-        )}
-        <View style={styles.row}>
-          <Button
-            disabled={disabled}
-            mode="outlined"
-            onPress={() => {
-              setMessage('');
-              setWeb(true);
-            }}
-          >
-            {getString('bookPreview.signIn')}
-          </Button>
-          <Button disabled={disabled} onPress={check}>
-            {getString('bookPreview.check')}
-          </Button>
-        </View>
-        {!selection && (
-          <>
-            {results.map((item, i) => (
-              <Card
-                mode="outlined"
-                key={item.id + '-' + i}
-                disabled={disabled}
-                onPress={() => details(item)}
-              >
-                <Card.Content style={styles.record}>
-                  {!!item.cover && (
-                    <Image style={styles.cover} source={{ uri: item.cover }} />
+            {selection ? (
+              <Card mode="contained">
+                <Card.Content style={styles.content}>
+                  {!!selection.cover && (
+                    <Image
+                      source={{ uri: selection.cover }}
+                      style={styles.art}
+                      resizeMode="contain"
+                    />
                   )}
-                  <View style={[styles.flex, styles.content]}>
-                    <Text style={[styles.header, ink]}>{item.title}</Text>
-                    <Text style={muted}>
-                      {info(item) || getString('bookPreview.unknown')}
+                  <Text selectable style={[styles.title, ink]}>
+                    {selection.title}
+                  </Text>
+                  <Text selectable style={muted}>
+                    {info(selection)}
+                  </Text>
+                  {!!selection.identifier && (
+                    <Text selectable style={muted}>
+                      {selection.identifier}
                     </Text>
-                  </View>
+                  )}
+                  {selection.format === 'epub' ? (
+                    <>
+                      <Text style={muted}>
+                        {getString('bookPreview.consent')}
+                      </Text>
+                      <Button
+                        disabled={disabled}
+                        mode="contained"
+                        icon="download"
+                        onPress={() => acquire(selection)}
+                      >
+                        {getString('bookPreview.download')}
+                      </Button>
+                    </>
+                  ) : (
+                    <Text style={ink}>
+                      {getString('bookPreview.unsupported')}
+                    </Text>
+                  )}
+                  <Button
+                    disabled={disabled}
+                    onPress={() => {
+                      setSelection(undefined);
+                      setMessage('');
+                    }}
+                  >
+                    {getString('bookPreview.back')}
+                  </Button>
+                  {!!selection.description && (
+                    <Text selectable style={[styles.body, ink]}>
+                      {selection.description}
+                    </Text>
+                  )}
                 </Card.Content>
               </Card>
-            ))}
-            {!!term && (
-              <View style={styles.row}>
-                {page > 1 && (
+            ) : (
+              <>
+                <TextInput
+                  label={getString('bookPreview.query')}
+                  value={query}
+                  onChangeText={setQuery}
+                  mode="outlined"
+                  returnKeyType="search"
+                  onSubmitEditing={() => search(query)}
+                />
+                <View style={styles.row}>
                   <Button
-                    disabled={disabled}
-                    onPress={() => search(term, page - 1)}
+                    mode="contained"
+                    disabled={disabled || !query.trim()}
+                    icon="magnify"
+                    onPress={() => search(query)}
                   >
-                    {getString('bookPreview.previous')}
+                    {getString('bookPreview.search')}
                   </Button>
-                )}
-                {results.length > 0 && (
                   <Button
+                    mode="outlined"
                     disabled={disabled}
-                    onPress={() => search(term, page + 1)}
+                    onPress={() => search('')}
                   >
-                    {getString('bookPreview.more')}
+                    {getString('bookPreview.popular')}
                   </Button>
-                )}
-              </View>
+                </View>
+              </>
             )}
-            <Card mode="outlined">
-              <Card.Content style={styles.content}>
-                <Button
-                  mode="contained-tonal"
-                  disabled={disabled}
-                  onPress={refresh}
-                >
-                  {getString('bookPreview.update')}
-                </Button>
-                <Button
-                  mode="outlined"
-                  disabled={disabled}
-                  onPress={() => details(sample)}
-                >
-                  {getString('bookPreview.sample')}
-                </Button>
-                <Button
-                  mode="outlined"
-                  disabled={disabled}
-                  onPress={() => acquire()}
-                >
-                  {getString('bookPreview.control')}
-                </Button>
-                <Text style={muted}>
-                  {getString('bookPreview.controlInfo')}
-                </Text>
-              </Card.Content>
-            </Card>
+            <View style={styles.row}>
+              <Button
+                disabled={disabled}
+                mode="outlined"
+                onPress={() => {
+                  setMessage('');
+                  setWeb(true);
+                }}
+              >
+                {getString('bookPreview.signIn')}
+              </Button>
+              <Button disabled={disabled} onPress={check}>
+                {getString('bookPreview.check')}
+              </Button>
+            </View>
+            {!selection && (
+              <>
+                {results.map((item, i) => (
+                  <Card
+                    mode="outlined"
+                    key={item.id + '-' + i}
+                    disabled={disabled}
+                    onPress={() => details(item)}
+                  >
+                    <Card.Content style={styles.record}>
+                      {!!item.cover && (
+                        <Image
+                          style={styles.cover}
+                          source={{ uri: item.cover }}
+                        />
+                      )}
+                      <View style={[styles.flex, styles.content]}>
+                        <Text style={[styles.header, ink]}>{item.title}</Text>
+                        <Text style={muted}>
+                          {info(item) || getString('bookPreview.unknown')}
+                        </Text>
+                      </View>
+                    </Card.Content>
+                  </Card>
+                ))}
+                {!!term && (
+                  <View style={styles.row}>
+                    {page > 1 && (
+                      <Button
+                        disabled={disabled}
+                        onPress={() => search(term, page - 1)}
+                      >
+                        {getString('bookPreview.previous')}
+                      </Button>
+                    )}
+                    {results.length > 0 && (
+                      <Button
+                        disabled={disabled}
+                        onPress={() => search(term, page + 1)}
+                      >
+                        {getString('bookPreview.more')}
+                      </Button>
+                    )}
+                  </View>
+                )}
+                <Card mode="outlined">
+                  <Card.Content style={styles.content}>
+                    <Button
+                      mode="contained-tonal"
+                      disabled={disabled}
+                      onPress={refresh}
+                    >
+                      {getString('bookPreview.update')}
+                    </Button>
+                    <Button
+                      mode="outlined"
+                      disabled={disabled}
+                      onPress={() => details(sample)}
+                    >
+                      {getString('bookPreview.sample')}
+                    </Button>
+                    <Button
+                      mode="outlined"
+                      disabled={disabled}
+                      onPress={() => acquire()}
+                    >
+                      {getString('bookPreview.control')}
+                    </Button>
+                    <Text style={muted}>
+                      {getString('bookPreview.controlInfo')}
+                    </Text>
+                  </Card.Content>
+                </Card>
+              </>
+            )}
           </>
         )}
       </ScrollView>
