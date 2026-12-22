@@ -6,7 +6,6 @@ import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import okhttp3.FormBody
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,7 +16,7 @@ import org.json.JSONObject
 internal object BookPreviewTransport {
     private const val ORIGIN = "https://z-lib.gd"
     private val endpoint = Regex("/eapi/(user/profile|book/(search|most-popular|[0-9]+/[a-zA-Z0-9]+(/file)?))")
-    private val client = OkHttpClient.Builder()
+    val client = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
@@ -37,7 +36,7 @@ internal object BookPreviewTransport {
 
     class Failure(val reason: String) : IOException()
 
-    fun request(path: String, fields: Map<String, String>, directory: File): String {
+    fun request(path: String, fields: Map<String, String>, directory: File, transfer: BookTransfer? = null): String {
         require(endpoint.matches(path))
         require(fields.isEmpty() || path == "/eapi/book/search")
         val request = Request.Builder().url(ORIGIN + path)
@@ -57,7 +56,9 @@ internal object BookPreviewTransport {
             fields.forEach { (key, value) -> form.add(key, value) }
             request.post(form.build())
         }
-        val data = client.newCall(request.build()).execute().use { response ->
+        val call = client.newCall(request.build())
+        transfer?.watch(call)
+        val data = call.execute().use { response ->
             checkStatus(response)
             val body = response.body ?: throw Failure("invalid")
             if (body.contentType()?.subtype != "json") throw Failure("challenge")
@@ -81,7 +82,14 @@ internal object BookPreviewTransport {
                     data.optString("downloadLink"), data.optString("url"), data.optString("link"))
                     .firstOrNull { !it.isNullOrBlank() && it != "null" } ?: throw Failure("unavailable")
                 val url = ORIGIN.toHttpUrl().resolve(link) ?: throw Failure("invalid")
-                download(url, directory)
+                val job = transfer ?: BookTransfer(directory, java.util.UUID.randomUUID().toString()
+                    .replace("-", "").repeat(2)) { _, _ -> }
+                try {
+                    directory.mkdirs()
+                    job.download(url, ORIGIN)
+                } finally {
+                    if (transfer == null) job.clear()
+                }
             }
             else -> data.toString()
         }
@@ -95,34 +103,5 @@ internal object BookPreviewTransport {
             403, 503, in 300..399 -> throw Failure("challenge")
             else -> throw Failure("unavailable")
         }
-    }
-
-    private fun download(start: HttpUrl, directory: File): String {
-        var url = start
-        repeat(6) {
-            if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() ||
-                url.password.isNotEmpty()) throw Failure("invalid")
-            // A CDN only receives its signed link. Never forward credentials between hosts.
-            val request = Request.Builder().url(url)
-            if (url.host == ORIGIN.toHttpUrl().host) {
-                CookieManager.getInstance().getCookie(url.toString())?.let { request.header("Cookie", it) }
-            }
-            client.newCall(request.build()).execute().use { response ->
-                if (response.isRedirect) {
-                    val location = response.header("Location") ?: throw Failure("invalid")
-                    url = url.resolve(location) ?: throw Failure("invalid")
-                } else {
-                    checkStatus(response)
-                    val body = response.body ?: throw Failure("invalid")
-                    if (body.contentType()?.type == "text") throw Failure("invalid")
-                    return try {
-                        EpubOriginals.save(body.byteStream(), directory, fromDownload = true)
-                    } catch (_: EpubOriginals.Invalid) {
-                        throw Failure("invalid")
-                    }
-                }
-            }
-        }
-        throw Failure("invalid")
     }
 }

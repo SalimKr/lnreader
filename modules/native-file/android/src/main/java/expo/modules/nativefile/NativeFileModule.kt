@@ -47,6 +47,7 @@ class NativeFileModule : Module() {
     private val okHttpClient = OkHttpClientProvider.createClient()
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pendingDocumentPromise: Promise? = null
+    private val transfers = java.util.concurrent.ConcurrentHashMap<String, BookTransfer>()
 
     private val reactContext: ReactApplicationContext?
         get() = appContext.reactContext as? ReactApplicationContext
@@ -421,6 +422,55 @@ class NativeFileModule : Module() {
 
     override fun definition() = ModuleDefinition {
         Name("NativeFile")
+        Events("BookTransferProgress")
+
+        AsyncFunction("opdsPage") { address: String, promise: Promise ->
+            coroutineScope.launch {
+                try {
+                    promise.resolve(BookTransfer.catalog(address))
+                } catch (error: BookPreviewTransport.Failure) {
+                    promise.reject("BOOK_" + error.reason.uppercase(), error.reason, null)
+                } catch (_: Exception) {
+                    promise.reject("BOOK_NETWORK", "network", null)
+                }
+            }
+        }
+
+        AsyncFunction("transferBook") { key: String, source: String, reference: String, promise: Promise ->
+            val root = reactContext?.filesDir ?: throw IOException()
+            val transfer = BookTransfer(File(root, "book-originals"), key) { bytes, total ->
+                sendEvent("BookTransferProgress", mapOf("key" to key, "bytes" to bytes.toDouble(), "total" to total.toDouble()))
+            }
+            if (transfers.putIfAbsent(key, transfer) != null) {
+                promise.reject("BOOK_NETWORK", "busy", null)
+            } else {
+                coroutineScope.launch {
+                    try {
+                        promise.resolve(transfer.start(source, reference))
+                    } catch (error: BookPreviewTransport.Failure) {
+                        promise.reject("BOOK_" + error.reason.uppercase(), error.reason, null)
+                    } catch (_: Exception) {
+                        promise.reject("BOOK_NETWORK", "network", null)
+                    } finally {
+                        if (transfer.discard) transfer.clear()
+                        transfers.remove(key, transfer)
+                    }
+                }
+            }
+        }
+
+        AsyncFunction("interruptBook") { key: String, discard: Boolean ->
+            val active = transfers[key]
+            if (active != null) {
+                if (discard) active.discard = true
+                active.cancel()
+            } else if (discard) {
+                reactContext?.filesDir?.let {
+                    BookTransfer(File(it, "book-originals"), key) { _, _ -> }.clear()
+                }
+            }
+            Unit
+        }
 
         AsyncFunction("preserveEpub") { uri: String, promise: Promise ->
             coroutineScope.launch {
@@ -481,6 +531,7 @@ class NativeFileModule : Module() {
             reactContext?.removeActivityEventListener(activityEventListener)
             pendingDocumentPromise?.reject("ECANCELLED", "Native file module invalidated", null)
             pendingDocumentPromise = null
+            transfers.values.forEach { it.cancel() }
             coroutineScope.cancel()
         }
 

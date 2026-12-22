@@ -22,7 +22,7 @@ data class BackgroundTaskEntity(
 )
 
 val BackgroundTaskEntity.resumable: Boolean
-    get() = type == "DOWNLOAD_CHAPTER" || type == "TRANSLATE_NOVEL"
+    get() = type == "DOWNLOAD_CHAPTER" || type == "TRANSLATE_NOVEL" || type == "DOWNLOAD_BOOK"
 
 object BackgroundTaskState {
     const val QUEUED = "queued"

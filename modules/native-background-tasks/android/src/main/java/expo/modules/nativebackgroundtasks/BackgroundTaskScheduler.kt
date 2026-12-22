@@ -52,7 +52,7 @@ object BackgroundTaskScheduler {
         val manager = WorkManager.getInstance(context)
         for (row in dao.getActive()) {
             if (row.state != BackgroundTaskState.RUNNING ||
-                (row.type != "DOWNLOAD_CHAPTER" && row.type != "TRANSLATE_NOVEL") ||
+                !row.resumable ||
                 TaskExecutionRegistry.isActive(row.id)
             ) continue
             val task = dao.get(row.id) ?: continue
@@ -186,6 +186,7 @@ object BackgroundTaskScheduler {
         "S3_RESTORE",
         "MIGRATE_NOVEL",
         "DOWNLOAD_CHAPTER",
+        "DOWNLOAD_BOOK",
         "TRANSLATE_NOVEL",
     )
 

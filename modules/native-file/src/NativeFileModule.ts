@@ -17,6 +17,17 @@ export type FileCopyResult = {
 };
 
 type NativeFileModule = {
+  opdsPage?(address: string): Promise<{ url: string; body: string }>;
+  transferBook?(
+    key: string,
+    source: string,
+    reference: string,
+  ): Promise<string>;
+  interruptBook?(key: string, discard: boolean): Promise<void>;
+  addListener?(
+    event: 'BookTransferProgress',
+    listener: (data: { key: string; bytes: number; total: number }) => void,
+  ): { remove(): void };
   preserveEpub?(uri: string): Promise<string>;
   translateDescription?(text: string, target: string): Promise<string>;
   bookPreview?(path: string, fields: Record<string, string>): Promise<string>;
