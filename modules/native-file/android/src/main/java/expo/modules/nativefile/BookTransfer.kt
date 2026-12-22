@@ -30,7 +30,7 @@ internal class BookTransfer(
             repeat(6) {
                 validate(url)
                 val request = Request.Builder().url(url)
-                    .header("Accept", "application/atom+xml, application/opensearchdescription+xml, application/xml, text/xml")
+                    .header("Accept", "application/opds+json, application/opds-publication+json, application/atom+xml, application/opensearchdescription+xml, application/xml, text/xml, application/json")
                     .build()
                 BookPreviewTransport.client.newCall(request).execute().use { response ->
                     if (response.isRedirect) {

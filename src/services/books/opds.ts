@@ -1,36 +1,22 @@
 import { load, type Cheerio, type Element } from 'cheerio';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { plainDescription } from '@services/epub/description';
-import type { BookEdition } from './source';
-
+import {
+  addEdition,
+  publicPage,
+  resolveLink,
+  type CatalogEntry,
+  type CatalogPage,
+  type PageLoader,
+} from './opdsLinks';
+import { parseJsonCatalog, searchTemplate } from './opdsJson';
+export {
+  fingerprint,
+  publicPage,
+  type CatalogEntry,
+  type CatalogPage,
+  type PageLoader,
+} from './opdsLinks';
 export const gutenberg = 'https://www.gutenberg.org/ebooks/search.opds/';
-export const fingerprint = (value: string) =>
-  bytesToHex(sha256(utf8ToBytes(value)));
-
-// This reader is anonymous. Do not accept userinfo or persist signed links.
-export function publicPage(input: string, base?: string) {
-  const url = new URL(input, base);
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    /[?&](?:[^=&#]*(?:token|signature|password|credential|secret|api[-_]?key)|auth|key|sig|expires)=/i.test(
-      url.search,
-    )
-  ) {
-    throw new Error('catalog');
-  }
-  url.hash = '';
-  return url.href;
-}
-export type PageLoader = (
-  url: string,
-) => Promise<{ url: string; body: string }>;
-export type CatalogEntry = BookEdition & {
-  next?: string;
-  downloads: { id: string; label: string; url: string; bytes?: number }[];
-};
 type Node = Cheerio<Element>;
 function children(node: Node, name: string) {
   return node
@@ -40,24 +26,13 @@ function children(node: Node, name: string) {
 function text(node: Node, name: string) {
   return children(node, name).first().text().trim();
 }
-function resolveLink(
-  href: string | undefined,
-  base: string,
-  publicOnly = true,
-) {
-  if (!href) return;
-  try {
-    const url = new URL(href, base);
-    if (url.protocol !== 'https:' || url.username || url.password) return;
-    return publicOnly ? publicPage(url.href) : url.href;
-  } catch {
-    // Ignore malformed and non-public navigation links.
-  }
-}
 const isAtom = (type: string) =>
   type.toLowerCase().includes('application/atom+xml');
 
-export function parseCatalog(xml: string, address: string) {
+export function parseCatalog(xml: string, address: string): CatalogPage {
+  if (xml.trimStart().startsWith('{')) {
+    return parseJsonCatalog(xml.trimStart(), publicPage(address));
+  }
   const $ = load(xml, { xmlMode: true });
   const feed = $.root().children().first();
   const kind = feed[0]?.name.split(':').pop();
@@ -111,34 +86,16 @@ export function parseCatalog(xml: string, address: string) {
       const mime = (link.attr('type') ?? '').toLowerCase();
       const href = link.attr('href');
       if (!href) return;
+      addEdition(
+        entry,
+        entryBase,
+        href,
+        mime,
+        rel,
+        link.attr('title'),
+        Number(link.attr('length')),
+      );
       if (
-        /^https?:\/\/opds-spec\.org\/acquisition(?:\/open-access)?\/?$/.test(
-          rel,
-        ) &&
-        mime.split(';')[0].trim() === 'application/epub+zip'
-      ) {
-        const url = resolveLink(href, entryBase, false);
-        if (!url) return;
-        const label = link.attr('title') || 'EPUB';
-        const location = new URL(url);
-        // Store only a digest of the edition and its public path in the job.
-        const key = fingerprint(
-          JSON.stringify([
-            id,
-            location.origin,
-            location.pathname,
-            label,
-            entry.downloads.length,
-          ]),
-        );
-        entry.downloads.push({
-          id: key,
-          label,
-          url,
-          bytes: Number(link.attr('length')) || undefined,
-        });
-        entry.format = 'epub';
-      } else if (
         isAtom(mime) &&
         ['subsection', 'alternate', 'collection'].includes(rel)
       ) {
@@ -163,7 +120,7 @@ export function parseCatalog(xml: string, address: string) {
     descriptor,
   };
 }
-export type CatalogPage = ReturnType<typeof parseCatalog>;
+
 export async function openCatalog(address: string, fetchPage: PageLoader) {
   const response = await fetchPage(publicPage(address));
   return parseCatalog(response.body, response.url);
@@ -173,10 +130,16 @@ export async function catalogSearch(
   query: string,
   fetchPage: PageLoader,
 ) {
+  if (page.json && page.search) {
+    return publicPage(searchTemplate(page.search, query), page.base);
+  }
   let template = page.search,
     base = page.base;
   // Gutenberg advertises a missing OpenSearch document. Its direct search works.
-  if (new URL(page.address).origin === new URL(gutenberg).origin) {
+  if (
+    !page.json &&
+    new URL(page.address).origin === new URL(gutenberg).origin
+  ) {
     template = gutenberg + '?query={searchTerms}';
   }
   if (!template && page.descriptor) {

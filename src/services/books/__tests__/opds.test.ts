@@ -38,6 +38,7 @@ it('resolves Atom metadata, pagination, navigation and direct EPUB editions', ()
   expect(page.entries[0].downloads.map(item => item.label)).toEqual([
     'Illustrated',
     'Text',
+    'PDF',
   ]);
   expect(page.entries[1].next).toBe('https://books.example.org/catalog/more');
 });
