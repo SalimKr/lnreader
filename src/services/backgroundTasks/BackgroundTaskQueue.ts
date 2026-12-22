@@ -196,6 +196,8 @@ export class BackgroundTaskQueue {
         },
       },
       false,
+      false,
+      signal,
     );
   };
 
@@ -418,9 +420,17 @@ export class BackgroundTaskQueue {
     task: BackgroundTask,
     showQueuedToast: boolean,
     alreadyDownloaded = false,
+    parentSignal?: AbortSignal,
   ) {
-    this.notificationPermissionRequest ??= askForPostNotificationsPermission();
-    await this.notificationPermissionRequest;
+    // WorkManager can finish an import after Android has closed the activity.
+    // Only foreground requests can present the notification permission dialog.
+    if (parentSignal) {
+      if (parentSignal.aborted) return;
+    } else {
+      this.notificationPermissionRequest ??=
+        askForPostNotificationsPermission();
+      await this.notificationPermissionRequest;
+    }
 
     const current = this.getSnapshot();
     const bookTranslation =

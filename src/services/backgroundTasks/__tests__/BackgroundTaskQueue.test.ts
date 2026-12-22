@@ -2,6 +2,7 @@ import { DeviceEventEmitter } from 'react-native';
 import NativeBackgroundTasks from '@modules/native-background-tasks';
 import { setMMKVObject } from '@utils/mmkv/mmkv';
 import { showToast } from '@utils/showToast';
+import { askForPostNotificationsPermission } from '@utils/askForPostNoftificationsPermission';
 import { BackgroundTaskQueue } from '../BackgroundTaskQueue';
 import { BookSourcePause } from '../../books/errors';
 import { executeBackgroundTask } from '../executeTask';
@@ -78,6 +79,29 @@ describe('BackgroundTaskQueue completion notifications', () => {
   beforeEach(() => {
     mockStoredTasks = [];
     jest.clearAllMocks();
+  });
+
+  it('hands off in a background worker without prompting for permission and respects cancellation', async () => {
+    const queue = new BackgroundTaskQueue();
+    const target = { provider: 'gtx' as const, language: 'ar' };
+    const controller = new AbortController();
+    await queue.enqueueBookTranslation(
+      3,
+      'Book',
+      target,
+      undefined,
+      controller.signal,
+    );
+    controller.abort();
+    await queue.enqueueBookTranslation(
+      4,
+      'Other',
+      target,
+      undefined,
+      controller.signal,
+    );
+    expect(askForPostNotificationsPermission).not.toHaveBeenCalled();
+    expect(NativeBackgroundTasks.enqueue).toHaveBeenCalledTimes(1);
   });
 
   it('schedules all book chapters separately and deduplicates covered selections', async () => {
