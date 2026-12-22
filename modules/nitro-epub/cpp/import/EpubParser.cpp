@@ -288,7 +288,16 @@ void parse_opf_from_folder(const std::string &base_dir,
                            const std::string &opf_rel_path,
                            EpubMetadata &meta_out)
 {
-    std::string opf_path = join(base_dir, opf_rel_path);
+    // The normalizer writes to the extracted chapter before returning to JS.
+    // Check package paths here, before opening any manifest resource.
+    auto packagePath = [&base_dir](const std::string &folder, const std::string &href)
+    {
+        std::string path = join(folder, href);
+        if (path.rfind(base_dir + "/", 0) != 0)
+            throw std::runtime_error("EPUB resource outside package");
+        return path;
+    };
+    std::string opf_path = packagePath(base_dir, opf_rel_path);
     std::string opf_dir = getParentPath(opf_path);
     pugi::xml_document opf_doc;
     if (!opf_doc.load_file(opf_path.c_str()))
@@ -302,12 +311,12 @@ void parse_opf_from_folder(const std::string &base_dir,
     std::string toc_href = find_toc_href(opf_doc);
     if (!toc_href.empty() && toc_href.find("ncx") != std::string::npos)
     {
-        std::string ncx_path = join(opf_dir, toc_href);
+        std::string ncx_path = packagePath(opf_dir, toc_href);
         parse_toc_ncx(ncx_path, path_to_label);
     }
     else if (!toc_href.empty())
     {
-        std::string nav_path = join(opf_dir, toc_href);
+        std::string nav_path = packagePath(opf_dir, toc_href);
         parse_nav_xhtml(nav_path, path_to_label);
     }
 
@@ -383,7 +392,7 @@ void parse_opf_from_folder(const std::string &base_dir,
     }
     else if (!cover_id.empty() && id_to_href.count(cover_id))
     {
-        std::string cover_document_path = join(opf_dir, id_to_href[cover_id]);
+        std::string cover_document_path = packagePath(opf_dir, id_to_href[cover_id]);
         meta_out.cover = findCoverImagePath(cover_document_path, image_paths);
     }
 
@@ -403,7 +412,7 @@ void parse_opf_from_folder(const std::string &base_dir,
         {
             std::string chapter_href = id_to_href[idref];
             Chapter chapter;
-            chapter.path = join(opf_dir, chapter_href);
+            chapter.path = packagePath(opf_dir, chapter_href);
             normalizeEpubChapter(chapter.path);
 
             if (path_to_label.count(chapter.path))

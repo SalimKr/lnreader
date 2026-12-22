@@ -2,11 +2,17 @@ import { DeviceEventEmitter } from 'react-native';
 import NativeBackgroundTasks from '@modules/native-background-tasks';
 import { setMMKVObject } from '@utils/mmkv/mmkv';
 import { showToast } from '@utils/showToast';
+import { askForPostNotificationsPermission } from '@utils/askForPostNoftificationsPermission';
 import { BackgroundTaskQueue } from '../BackgroundTaskQueue';
+import { BookSourcePause } from '../../books/errors';
 import { executeBackgroundTask } from '../executeTask';
 import { isOffline, observeInternet, OfflineError } from '../connectivity';
 
 let mockStoredTasks: unknown[] = [];
+
+jest.mock('@database/queries/ChapterQueries', () => ({
+  getBookChapterIndex: async () => [{ id: 2 }, { id: 4 }],
+}));
 
 jest.mock('@modules/native-background-tasks', () => ({
   __esModule: true,
@@ -18,6 +24,7 @@ jest.mock('@modules/native-background-tasks', () => ({
     getTask: jest.fn(),
     getTasks: jest.fn().mockResolvedValue([]),
     postWarning: jest.fn(),
+    pauseBookForSource: jest.fn().mockResolvedValue(true),
     updateProgress: jest.fn().mockResolvedValue(undefined),
   },
 }));
@@ -72,6 +79,147 @@ describe('BackgroundTaskQueue completion notifications', () => {
   beforeEach(() => {
     mockStoredTasks = [];
     jest.clearAllMocks();
+  });
+
+  it('hands off in a background worker without prompting for permission and respects cancellation', async () => {
+    const queue = new BackgroundTaskQueue();
+    const target = { provider: 'gtx' as const, language: 'ar' };
+    const controller = new AbortController();
+    await queue.enqueueBookTranslation(
+      3,
+      'Book',
+      target,
+      undefined,
+      controller.signal,
+    );
+    controller.abort();
+    await queue.enqueueBookTranslation(
+      4,
+      'Other',
+      target,
+      undefined,
+      controller.signal,
+    );
+    expect(askForPostNotificationsPermission).not.toHaveBeenCalled();
+    expect(NativeBackgroundTasks.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('schedules all book chapters separately and deduplicates covered selections', async () => {
+    const queue = new BackgroundTaskQueue();
+    const target = { provider: 'gtx' as const, language: 'ar' };
+    expect(await queue.enqueueBookTranslation(3, 'Book', target)).toBe(
+      'queued',
+    );
+    expect(await queue.enqueueBookTranslation(3, 'Book', target, [4])).toBe(
+      'duplicate',
+    );
+    expect(NativeBackgroundTasks.enqueue).toHaveBeenCalledTimes(1);
+    const [name, body, , , , lane] = jest.mocked(NativeBackgroundTasks.enqueue)
+      .mock.calls[0];
+    expect(name).toBe('TRANSLATE_NOVEL');
+    expect(lane).not.toBe('lnreader-background-task:task:DOWNLOAD_BOOK');
+    expect(JSON.parse(body).data).toEqual({
+      novelId: 3,
+      novelName: 'Book',
+      chapterIds: [2, 4],
+      bookTarget: target,
+    });
+    expect(
+      await queue.enqueueBookTranslation(
+        3,
+        'Book',
+        { ...target, language: 'fr' },
+        [4],
+      ),
+    ).toBe('queued');
+  });
+
+  it('queues only new chapters across overlapping requests for the same book and target', async () => {
+    const queue = new BackgroundTaskQueue();
+    const target = { provider: 'gtx' as const, language: 'ar' };
+    const enqueue = jest.mocked(NativeBackgroundTasks.enqueue);
+    enqueue
+      .mockResolvedValueOnce('a')
+      .mockResolvedValueOnce('b')
+      .mockResolvedValueOnce('c');
+    await queue.enqueueBookTranslation(3, 'Book', target, [1, 2]);
+    await queue.enqueueBookTranslation(3, 'Book', target, [4]);
+    const requested = [2, 3, 4, 5, 3];
+    expect(
+      await queue.enqueueBookTranslation(3, 'Book', target, requested),
+    ).toBe('queued');
+    expect(JSON.parse(enqueue.mock.calls[2][1]).data.chapterIds).toEqual([
+      3, 5,
+    ]);
+    expect(requested).toEqual([2, 3, 4, 5, 3]);
+    expect(
+      await queue.enqueueBookTranslation(3, 'Book', target, [1, 2, 3, 4, 5]),
+    ).toBe('duplicate');
+    expect(enqueue).toHaveBeenCalledTimes(3);
+    expect(await queue.enqueueBookTranslation(9, 'Other', target, [1, 2])).toBe(
+      'queued',
+    );
+  });
+
+  it('persists only one copy of an active edition and uses a separate ebook queue', async () => {
+    const queue = new BackgroundTaskQueue();
+    const data = {
+      source: 'z-library' as const,
+      key: 'a'.repeat(64),
+      title: 'Book',
+      id: '1',
+      hash: 'abc',
+    };
+    const results = await Promise.all([
+      queue.enqueueBook(data),
+      queue.enqueueBook(data),
+    ]);
+    expect(results).toEqual(['queued', 'duplicate']);
+    expect(NativeBackgroundTasks.enqueue).toHaveBeenCalledTimes(1);
+    expect(NativeBackgroundTasks.enqueue).toHaveBeenCalledWith(
+      'DOWNLOAD_BOOK',
+      JSON.stringify({ name: 'DOWNLOAD_BOOK', data }),
+      expect.any(String),
+      expect.any(String),
+      true,
+      'lnreader-background-task:task:DOWNLOAD_BOOK',
+    );
+  });
+
+  it('keeps a login-blocked edition paused and releases the worker instead of failing the task', async () => {
+    const queue = new BackgroundTaskQueue();
+    jest
+      .mocked(executeBackgroundTask)
+      .mockRejectedValueOnce(new BookSourcePause('Sign in'));
+    await queue.run(
+      'book',
+      {
+        name: 'DOWNLOAD_BOOK',
+        data: {
+          source: 'z-library',
+          key: 'abc',
+          id: '42',
+          hash: 'test',
+          title: 'Story',
+        },
+      },
+      undefined,
+      7,
+    );
+    expect(NativeBackgroundTasks.pauseBookForSource).toHaveBeenCalledWith(
+      'book',
+      'Sign in',
+      7,
+    );
+    expect(NativeBackgroundTasks.fail).not.toHaveBeenCalled();
+    expect(NativeBackgroundTasks.complete).not.toHaveBeenCalled();
+    expect(queue.getSnapshot()).toMatchObject([
+      {
+        id: 'book',
+        state: 'paused',
+        meta: { isRunning: false, progressText: 'Sign in' },
+      },
+    ]);
   });
 
   it('signals active translation when its background task is cancelled', async () => {

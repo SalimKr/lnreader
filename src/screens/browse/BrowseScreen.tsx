@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 import { TabView, type TabBarProps } from 'react-native-tab-view';
 
 import { useSearch } from '@hooks';
@@ -9,17 +9,21 @@ import { runWhenIdle } from '@utils/runWhenIdle';
 
 import { SafeAreaView, SearchbarV2, TopTabBar } from '@components';
 import { BrowseScreenProps } from '@navigators/types';
+import { BooksTab } from './BookPreview';
 import { PluginsTab } from './components/PluginsTab';
 import { SourcesTab } from './components/SourcesTab';
 
 type BrowseRoute = {
-  key: 'sources' | 'plugins';
+  key: 'sources' | 'plugins' | 'books';
   title: string;
 };
 
 const routes: BrowseRoute[] = [
   { key: 'sources', title: getString('browseScreen.sources') },
   { key: 'plugins', title: getString('browseScreen.plugins') },
+  ...(Platform.OS === 'android'
+    ? [{ key: 'books' as const, title: getString('bookSources.books') }]
+    : []),
 ];
 
 const BrowseScreen = ({ navigation }: BrowseScreenProps) => {
@@ -47,6 +51,15 @@ const BrowseScreen = ({ navigation }: BrowseScreenProps) => {
   const searchbarActions = useMemo(
     () =>
       [
+        ...(Platform.OS === 'android'
+          ? [
+              {
+                accessibilityLabel: getString('bookSources.books'),
+                iconName: 'book-open-page-variant' as const,
+                onPress: () => setIndex(2),
+              },
+            ]
+          : []),
         {
           accessibilityLabel: getString('browseScreen.globalSearch'),
           iconName: 'book-search',
@@ -110,6 +123,8 @@ const BrowseScreen = ({ navigation }: BrowseScreenProps) => {
   const renderScene = useCallback(
     ({ route }: { route: BrowseRoute }) => {
       switch (route.key) {
+        case 'books':
+          return <BooksTab active={routes[index].key === 'books'} />;
         case 'plugins':
           return (
             <PluginsTab
@@ -129,7 +144,7 @@ const BrowseScreen = ({ navigation }: BrowseScreenProps) => {
           );
       }
     },
-    [navigation, openPlugins, searchText, theme],
+    [index, navigation, openPlugins, searchText, theme],
   );
 
   const renderTabBar = useCallback(
@@ -154,16 +169,18 @@ const BrowseScreen = ({ navigation }: BrowseScreenProps) => {
 
   return (
     <SafeAreaView excludeBottom>
-      <SearchbarV2
-        searchText={searchText}
-        placeholder={getString('browseScreen.searchbar')}
-        leftIcon="magnify"
-        onChangeText={setSearchText}
-        clearSearchbar={clearSearchbar}
-        theme={theme}
-        rightIcons={searchbarActions}
-        menuButtons={menuButtons}
-      />
+      {routes[index].key !== 'books' && (
+        <SearchbarV2
+          searchText={searchText}
+          placeholder={getString('browseScreen.searchbar')}
+          leftIcon="magnify"
+          onChangeText={setSearchText}
+          clearSearchbar={clearSearchbar}
+          theme={theme}
+          rightIcons={searchbarActions}
+          menuButtons={menuButtons}
+        />
+      )}
       <TabView<BrowseRoute>
         animationEnabled={!reduceAppAnimations}
         navigationState={navigationState}

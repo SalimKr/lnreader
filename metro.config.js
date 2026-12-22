@@ -15,6 +15,20 @@ const readerAssetContentTypes = {
 
 config.resolver.sourceExts.push('sql');
 
+// The browser builds parse in-memory Kindle books without Node's fs or path.
+const defaultResolver = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, name, platform) => {
+  const resolve = defaultResolver ?? context.resolveRequest;
+  if (name === '@lingo-reader/mobi-parser' || name === '@lingo-reader/shared') {
+    return resolve(
+      { ...context, unstable_conditionNames: ['browser', 'import'] },
+      name,
+      platform,
+    );
+  }
+  return resolve(context, name, platform);
+};
+
 config.server.enhanceMiddleware = metroMiddleware => {
   return (request, response, next) => {
     let pathname;
@@ -47,7 +61,7 @@ config.server.enhanceMiddleware = metroMiddleware => {
     response.setHeader(
       'Content-Type',
       readerAssetContentTypes[path.extname(assetPath)] ||
-      'application/octet-stream',
+        'application/octet-stream',
     );
 
     if (request.method === 'HEAD') {

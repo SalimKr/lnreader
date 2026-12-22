@@ -36,6 +36,7 @@ import { Actionbar } from '@components/Actionbar/Actionbar';
 
 import { useAppSettings, useHistory, useTheme } from '@hooks/persisted';
 import { useSearch, useBackHandler, useBoolean } from '@hooks';
+import { documentTypes } from '@services/books/formats';
 import { getString } from '@i18n/translations';
 import { getErrorMessage } from '@utils/error';
 import { showToast } from '@utils/showToast';
@@ -215,7 +216,7 @@ const LibraryScreen = ({ navigation }: LibraryScreenProps) => {
 
   const pickAndImport = useCallback(() => {
     DocumentPicker.getDocumentAsync({
-      type: 'application/epub+zip',
+      type: documentTypes,
       copyToCacheDirectory: false,
       multiple: true,
     }).then(importNovel);
@@ -409,7 +410,7 @@ const LibraryScreen = ({ navigation }: LibraryScreenProps) => {
           }),
       },
       {
-        title: getString('libraryScreen.extraMenu.importEpub'),
+        title: getString('bookSources.importBooks'),
         onPress: pickAndImport,
       },
       {

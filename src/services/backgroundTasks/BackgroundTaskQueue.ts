@@ -1,6 +1,8 @@
 import { DeviceEventEmitter } from 'react-native';
 
 import NativeBackgroundTasks from '@modules/native-background-tasks';
+import NativeFile from '@modules/native-file';
+import { getBookChapterIndex } from '@database/queries/ChapterQueries';
 import { getString } from '@i18n/translations';
 import { askForPostNotificationsPermission } from '@utils/askForPostNoftificationsPermission';
 import { getMMKVObject, setMMKVObject } from '@utils/mmkv/mmkv';
@@ -25,6 +27,8 @@ import {
 } from './taskDefinitions';
 import { BACKGROUND_TASKS_STORE_KEY } from './constants';
 import { OfflineError } from './connectivity';
+import { BookSourcePause } from '../books/errors';
+import type { BookTranslationTarget } from '../books/jobs';
 
 const makeTemporaryId = () =>
   `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -68,6 +72,12 @@ export class BackgroundTaskQueue {
     if (action === 'retry' && this.interruptedTasks.has(taskId)) return;
     this.interruptedTasks.set(taskId, action);
     this.translationControllers.get(taskId)?.abort();
+    if (action === 'cancel') {
+      const task = this.getSnapshot().find(item => item.id === taskId)?.task;
+      if (task?.name === 'DOWNLOAD_BOOK') {
+        void NativeFile.interruptBook?.(task.data.key, true).catch(() => {});
+      }
+    }
   }
 
   get isRunning() {
@@ -158,6 +168,55 @@ export class BackgroundTaskQueue {
     }
   };
 
+  enqueueBook = (data: import('../books/jobs').BookJob) =>
+    this.enqueueOne({ name: 'DOWNLOAD_BOOK', data }, false);
+
+  enqueueBookTranslation = async (
+    novelId: number,
+    novelName: string,
+    target: BookTranslationTarget,
+    selection?: number[],
+    signal?: AbortSignal,
+  ) => {
+    if (signal?.aborted) return;
+    let chapterIds = selection;
+    if (!chapterIds) {
+      chapterIds = (await getBookChapterIndex(novelId)).map(
+        chapter => chapter.id,
+      );
+    }
+    if (!chapterIds.length || signal?.aborted) return;
+    return this.enqueueOne(
+      {
+        name: 'TRANSLATE_NOVEL',
+        data: {
+          novelId,
+          novelName,
+          chapterIds,
+          bookTarget: { provider: target.provider, language: target.language },
+        },
+      },
+      false,
+      false,
+      signal,
+    );
+  };
+
+  async setBookPaused(taskId: string, paused: boolean) {
+    const item = this.getSnapshot().find(t => t.id === taskId);
+    if (item?.task.name !== 'DOWNLOAD_BOOK' || taskId.startsWith('pending-')) {
+      return;
+    }
+    if (paused) {
+      this.interrupt(taskId, 'pause');
+      await NativeBackgroundTasks.pause(taskId);
+    } else {
+      await NativeBackgroundTasks.resume(taskId);
+      this.interruptedTasks.delete(taskId);
+    }
+    await this.refresh();
+  }
+
   async pauseAll() {
     const tasks = this.getSnapshot().filter(
       task => task.state === 'running' || task.state === 'queued',
@@ -196,7 +255,7 @@ export class BackgroundTaskQueue {
       return;
     }
 
-    if (task.state === 'running') {
+    if (task.state === 'running' || task.task.name === 'DOWNLOAD_BOOK') {
       this.interrupt(taskId, 'cancel');
     }
     await NativeBackgroundTasks.cancel(taskId);
@@ -237,7 +296,9 @@ export class BackgroundTaskQueue {
     }
 
     const controller =
-      task.name === 'TRANSLATE_NOVEL' || task.name === 'DOWNLOAD_CHAPTER'
+      task.name === 'TRANSLATE_NOVEL' ||
+      task.name === 'DOWNLOAD_CHAPTER' ||
+      task.name === 'DOWNLOAD_BOOK'
         ? new AbortController()
         : undefined;
     if (controller) {
@@ -255,6 +316,17 @@ export class BackgroundTaskQueue {
         {
           signal: controller?.signal,
           checkpoint,
+          enqueueBookTranslation: (id, name, target) => {
+            if (!ownsTask()) throw new Error('Superseded background task');
+            this.throwIfInterrupted(taskId);
+            return this.enqueueBookTranslation(
+              id,
+              name,
+              target,
+              undefined,
+              controller?.signal,
+            );
+          },
           postWarning: async (title, message) => {
             if (!ownsTask() || controller?.signal.aborted) return;
             try {
@@ -285,6 +357,36 @@ export class BackgroundTaskQueue {
       );
     } catch (error) {
       if (!ownsTask() || this.interruptedTasks.get(taskId) === 'retry') return;
+      if (
+        error instanceof BookSourcePause &&
+        task.name === 'DOWNLOAD_BOOK' &&
+        !this.interruptedTasks.has(taskId) &&
+        NativeBackgroundTasks.pauseBookForSource
+      ) {
+        const paused = await NativeBackgroundTasks.pauseBookForSource(
+          taskId,
+          error.message,
+          attempt,
+        ).catch(() => false);
+        if (!ownsTask()) return;
+        if (paused) {
+          if (!this.interruptedTasks.has(taskId)) {
+            this.interrupt(taskId, 'pause');
+            this.store(
+              this.getSnapshot().map(row =>
+                row.id === taskId
+                  ? {
+                      ...row,
+                      meta: { ...row.meta, progressText: error.message },
+                    }
+                  : row,
+              ),
+              false,
+            );
+          }
+          return;
+        }
+      }
       if (error instanceof OfflineError && !this.interruptedTasks.has(taskId)) {
         this.interrupt(taskId, 'retry');
         await NativeBackgroundTasks.fail(
@@ -319,11 +421,51 @@ export class BackgroundTaskQueue {
     task: BackgroundTask,
     showQueuedToast: boolean,
     alreadyDownloaded = false,
+    parentSignal?: AbortSignal,
   ) {
-    this.notificationPermissionRequest ??= askForPostNotificationsPermission();
-    await this.notificationPermissionRequest;
+    // WorkManager can finish an import after Android has closed the activity.
+    // Only foreground requests can present the notification permission dialog.
+    if (parentSignal) {
+      if (parentSignal.aborted) return;
+    } else {
+      this.notificationPermissionRequest ??=
+        askForPostNotificationsPermission();
+      await this.notificationPermissionRequest;
+    }
 
     const current = this.getSnapshot();
+    const bookTranslation =
+      task.name === 'TRANSLATE_NOVEL' && task.data.bookTarget;
+    if (task.name === 'TRANSLATE_NOVEL' && bookTranslation) {
+      // A selection can overlap several queued jobs, including an automatic
+      // translation started by an import. Keep the caller's chapter order.
+      const remaining = new Set(task.data.chapterIds);
+      for (const { task: other } of current) {
+        if (
+          other.name !== 'TRANSLATE_NOVEL' ||
+          other.data.novelId !== task.data.novelId ||
+          other.data.bookTarget?.provider !== bookTranslation.provider ||
+          other.data.bookTarget.language !== bookTranslation.language
+        ) {
+          continue;
+        }
+        for (const id of other.data.chapterIds) remaining.delete(id);
+        if (!remaining.size) return 'duplicate' as const;
+      }
+      if (remaining.size !== task.data.chapterIds.length) {
+        task = { ...task, data: { ...task.data, chapterIds: [...remaining] } };
+      }
+    }
+    if (
+      task.name === 'DOWNLOAD_BOOK' &&
+      current.some(
+        row =>
+          row.task.name === 'DOWNLOAD_BOOK' &&
+          row.task.data.key === task.data.key,
+      )
+    ) {
+      return 'duplicate' as const;
+    }
     if (task.name === 'DOWNLOAD_CHAPTER' && task.data.readAhead) {
       if (
         current.some(item => item.state === 'paused') ||
@@ -372,6 +514,9 @@ export class BackgroundTaskQueue {
         latest.push({ ...pending, id });
       }
       this.store(latest);
+      if (task.name === 'DOWNLOAD_BOOK' || bookTranslation) {
+        return 'queued' as const;
+      }
       if (shouldShowQueuedToast) {
         showToast(
           getString('notifications.taskQueued', { task: pending.meta.name }),
@@ -379,6 +524,7 @@ export class BackgroundTaskQueue {
       }
     } catch (error) {
       this.store(this.getSnapshot().filter(item => item.id !== pending.id));
+      if (task.name === 'DOWNLOAD_BOOK' || bookTranslation) throw error;
       showToast(
         `${pending.meta.name}: ${
           error instanceof Error ? error.message : String(error)

@@ -43,6 +43,8 @@ import 'dayjs/locale/zh-tw';
 
 import af from './languages/af_ZA/strings.json';
 import ar from './languages/ar_SA/strings.json';
+import bookPreviewArabic from './bookPreview.ar.json';
+import bookSourcesArabic from './bookSources.ar.json';
 import as from './languages/as_IN/strings.json';
 import ca from './languages/ca_ES/strings.json';
 import cs from './languages/cs_CZ/strings.json';
@@ -88,7 +90,22 @@ dayjs.extend(duration);
 
 const i18n = new I18n({
   af,
-  ar,
+  ar: {
+    ...ar,
+    bookPreview: bookPreviewArabic,
+    bookSources: bookSourcesArabic,
+    translation: {
+      ...('translation' in ar && typeof ar.translation === 'object'
+        ? ar.translation
+        : {}),
+      retryGoogle: 'إعادة محاولة ترجمة Google المجانية الآن',
+      googleLimited: 'قيّدت Google هذا الطلب. يمكنك إعادة المحاولة الآن.',
+      googlePaused:
+        'توقفت ترجمة Google المجانية مؤقتًا. أعد المحاولة بعد %{time}.',
+      googleWaiting:
+        'توقفت ترجمة Google المجانية مؤقتًا. ستُعاد المحاولة بعد %{time}.',
+    },
+  },
   as,
   ca,
   cs,

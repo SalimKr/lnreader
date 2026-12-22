@@ -1,0 +1,178 @@
+name: Book source preview
+on:
+  push:
+    branches: [feature/book-sources]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: book-source-preview-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CI: 'true'
+  EXPO_NO_TELEMETRY: '1'
+  HUSKY: '0'
+jobs:
+  android:
+    if: github.repository == 'SalimKr/lnreader' && github.ref == 'refs/heads/feature/book-sources' && !contains(github.event.head_commit.message, '[reuse preview]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set Up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set Up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Set Up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Configure Release Environment
+        run: |
+          pnpm generate:env:release \
+            --build-type "GitHub Action" \
+            --node-env "production"
+
+      - name: Generate Native Android Project
+        run: |
+          pnpm exec expo prebuild \
+            --platform android \
+            --clean \
+            --no-install \
+            --non-interactive
+
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: enhanced
+          cache-read-only: >-
+            ${{ github.ref_name != github.event.repository.default_branch }}
+          cache-cleanup: on-success
+          add-job-summary: always
+
+      - name: Generate Preview Metadata
+        run: |
+          short_sha="${GITHUB_SHA::8}"
+          base_version_name="$(node --print "require('./app.json').expo.version")"
+          base_version_code="$(node --print "require('./app.json').expo.android.versionCode")"
+
+          echo "PRERELEASE_VERSION_CODE=$((base_version_code + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "PRERELEASE_VERSION_NAME=${base_version_name}-pre.r${GITHUB_RUN_NUMBER}.${short_sha}" >> "$GITHUB_ENV"
+          echo "PRERELEASE_ARTIFACT_NAME=LNReader-${short_sha}" >> "$GITHUB_ENV"
+          echo "PRERELEASE_APK_NAME=LNReader-r${GITHUB_RUN_NUMBER}-${short_sha}.apk" >> "$GITHUB_ENV"
+
+      - name: Build Preview APK
+        working-directory: android
+        run: |
+          mkdir -p app/build/intermediates/sourcemaps/react/preRelease
+
+          ./gradlew :app:assemblePreRelease \
+            --build-cache \
+            --parallel \
+            -PreactNativeArchitectures=arm64-v8a,x86_64 \
+            -PpreReleaseVersionCode="$PRERELEASE_VERSION_CODE" \
+            -PpreReleaseVersionName="$PRERELEASE_VERSION_NAME" \
+            --stacktrace
+
+          mv \
+            app/build/outputs/apk/preRelease/app-preRelease.apk \
+            "app/build/outputs/apk/preRelease/$PRERELEASE_APK_NAME"
+
+      - name: Check isolation from stable installs
+        run: |
+          apk="android/app/build/outputs/apk/preRelease/$PRERELEASE_APK_NAME"
+          test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$apk")" = com.rajarsheechatterjee.LNReader.preRelease
+          sha256sum "$apk" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: book-preview-${{ github.sha }}
+          path: android/app/build/outputs/apk/preRelease/${{ env.PRERELEASE_APK_NAME }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  emulator:
+    needs: android
+    if: >-
+      !cancelled() && contains(github.event.head_commit.message, '[run emulator]') &&
+      github.repository == 'SalimKr/lnreader' &&
+      github.ref == 'refs/heads/feature/book-sources' &&
+      (needs.android.result == 'success' || needs.android.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select only an identical feature APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '
+            .artifacts[] | select(.expired == false and .workflow_run.head_branch == "feature/book-sources" and
+            .name == ("book-preview-" + .workflow_run.head_sha)) | [.workflow_run.id, .workflow_run.head_sha] | @tsv' > "$RUNNER_TEMP/builds"
+          while read -r run commit; do
+            git merge-base --is-ancestor "$commit" HEAD || continue
+            git diff --quiet "$commit" HEAD -- . ':!scripts/books/*' ':!.github/workflows/book-preview.yml' ':!**/__tests__/**' || continue
+            gh run download "$run" --name "book-preview-$commit" --dir preview
+            echo "Tested APK from $commit, run $run" >> "$GITHUB_STEP_SUMMARY"
+            break
+          done < "$RUNNER_TEMP/builds"
+          test -f preview/*.apk
+      - name: Start clean emulator and exercise the installed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo setfacl -m "u:$USER:rw" /dev/kvm || sudo chown "$USER" /dev/kvm
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "$image" >/dev/null
+          avdmanager create avd --force --name books --package "$image" --device pixel_6 <<< no
+          emulator -list-avds
+          emulator -accel-check
+          adb start-server
+          emulator -avd books -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'if [[ $? != 0 ]]; then tail -75 "$RUNNER_TEMP/emulator.log"; adb logcat -d -s AndroidRuntime:E ReactNativeJS:E | tail -60 || true; fi; adb emu kill || true' EXIT
+          for i in {1..100}; do
+            kill -0 "$pid" || exit 1
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 380
+          for key in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$key" 0
+          done
+          adb install -g preview/*.apk
+          python3 scripts/books/android-smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: book-evidence-${{ github.run_id }}
+          path: book-evidence/
+          if-no-files-found: warn
+          retention-days: 7

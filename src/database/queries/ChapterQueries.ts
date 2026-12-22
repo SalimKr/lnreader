@@ -628,6 +628,17 @@ export const getNovelChaptersSync = (
   ...args: Parameters<typeof novelChaptersQuery>
 ): ChapterInfo[] => dbManager.allSync(novelChaptersQuery(...args));
 
+// Import validation needs only the first record. Whole-book translation needs
+// every ID in import order, including books longer than the UI page limit.
+export const getBookChapterIndex = async (novelId: number, limit?: number) =>
+  dbManager
+    .select({ id: chapterSchema.id, isDownloaded: chapterSchema.isDownloaded })
+    .from(chapterSchema)
+    .where(eq(chapterSchema.novelId, novelId))
+    .orderBy(asc(chapterSchema.id))
+    .limit(limit ?? -1)
+    .all();
+
 /**
  * Returns every chapter row for a novel.
  *

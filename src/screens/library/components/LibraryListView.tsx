@@ -129,7 +129,7 @@ export const LibraryView: React.FC<Props> = ({
               }
             : {
                 iconName: 'book-arrow-up-outline',
-                title: getString('advancedSettingsScreen.importEpub'),
+                title: getString('bookSources.importBooks'),
                 onPress: pickAndImport,
               },
         ]}

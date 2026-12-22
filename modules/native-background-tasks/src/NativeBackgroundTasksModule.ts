@@ -42,6 +42,11 @@ export type NativeBackgroundTasksModule = {
     queueName: string,
   ): Promise<string>;
   pause(taskId: string): Promise<void>;
+  pauseBookForSource?(
+    taskId: string,
+    message: string,
+    attempt: number,
+  ): Promise<boolean>;
   resume(taskId: string): Promise<void>;
   cancel(taskId: string): Promise<void>;
   updateProgress(

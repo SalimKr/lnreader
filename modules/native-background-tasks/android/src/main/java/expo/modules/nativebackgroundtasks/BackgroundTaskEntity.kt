@@ -21,8 +21,11 @@ data class BackgroundTaskEntity(
     val updatedAt: Long,
 )
 
+internal fun isResumableTaskType(type: String): Boolean =
+    type == "DOWNLOAD_CHAPTER" || type == "TRANSLATE_NOVEL" || type == "DOWNLOAD_BOOK"
+
 val BackgroundTaskEntity.resumable: Boolean
-    get() = type == "DOWNLOAD_CHAPTER" || type == "TRANSLATE_NOVEL"
+    get() = isResumableTaskType(type)
 
 object BackgroundTaskState {
     const val QUEUED = "queued"

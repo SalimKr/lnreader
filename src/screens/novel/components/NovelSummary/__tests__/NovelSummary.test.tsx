@@ -10,6 +10,13 @@ import { DeepLProvider } from '@services/translate/providers/deeplProvider';
 import { getProviderApiKey } from '@services/translate/providerKeys';
 import type { ThemeColors } from '@theme/types';
 import NovelSummary from '../NovelSummary';
+import { Alert } from 'react-native';
+import NativeFile from '@modules/native-file';
+
+jest.mock('@modules/native-file', () => ({
+  __esModule: true,
+  default: { translateDescription: jest.fn() },
+}));
 
 jest.mock('@services/translate/providerKeys', () => ({
   getProviderApiKey: jest.fn(),
@@ -31,8 +38,9 @@ function settings(values: Partial<preferences.TranslateSettings> = {}) {
   });
 }
 
-const view = (summary: string) => (
+const view = (summary: string, isLocal = false) => (
   <NovelSummary
+    isLocal={isLocal}
     summary={summary}
     theme={{} as ThemeColors}
     isExpanded={false}
@@ -48,6 +56,82 @@ beforeEach(() => {
   settings();
 });
 afterEach(() => jest.restoreAllMocks());
+
+it('hides offline translation by default and ignores a stale prompt after disabling it', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const { rerender } = render(view('A book', true), { wrapper: PaperProvider });
+  expect(screen.queryByText('bookSources.device')).toBeNull();
+  settings({ allowOfflineDescriptions: true });
+  rerender(view('A book', true));
+  press('bookSources.device');
+  settings({ allowOfflineDescriptions: false });
+  rerender(view('A book', true));
+  await act(async () => {
+    alert.mock.calls[0][2]?.[1].onPress?.();
+  });
+  expect(screen.queryByText('bookSources.device')).toBeNull();
+  expect(NativeFile.translateDescription).not.toHaveBeenCalled();
+});
+
+it('cleans an existing EPUB description and switches from a cooldown only after consent', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  settings({ allowOfflineDescriptions: true });
+  const device = jest
+    .mocked(NativeFile.translateDescription!)
+    .mockResolvedValue('مقدمة');
+  const online = jest
+    .spyOn(gtxQueue, 'request')
+    .mockImplementation((_input, _target, options) => {
+      options?.onCooldown?.(Date.now() + 60000);
+      return new Promise<string>((_, reject) =>
+        options?.signal?.addEventListener('abort', () =>
+          reject(new Error('cancelled')),
+        ),
+      );
+    });
+  render(
+    view(
+      '<p>A <i>guide</i> &#8212; start</p><script>hidden</script><p>Now</p>',
+      true,
+    ),
+    { wrapper: PaperProvider },
+  );
+  expect(screen.getByText('A guide — start Now')).toBeOnTheScreen();
+  translate();
+  expect(
+    await screen.findByText('bookSources.retryDescription'),
+  ).toBeOnTheScreen();
+  expect(online.mock.calls[0][0]).toBe('A guide — start\n\n||||\n\nNow');
+  press('bookSources.device');
+  expect(device).not.toHaveBeenCalled();
+  await act(async () => {
+    alert.mock.calls[0][2]?.[1].onPress?.();
+  });
+  expect(online.mock.calls[0][2]?.signal?.aborted).toBe(true);
+  expect(device).toHaveBeenCalledWith('A guide — start\n\nNow', 'ar');
+  expect(await screen.findByText('مقدمة')).toBeOnTheScreen();
+  press('novelScreen.showOriginal');
+  expect(screen.getByText('A guide — start Now')).toBeOnTheScreen();
+});
+
+it('can translate descriptions locally without requesting Google Free', async () => {
+  settings({ allowOfflineDescriptions: true });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const online = jest.spyOn(gtxQueue, 'request');
+  jest
+    .mocked(NativeFile.translateDescription!)
+    .mockRejectedValueOnce({ code: 'UNSUPPORTED_LANGUAGE' });
+  render(view('A short description.', true), { wrapper: PaperProvider });
+  press('bookSources.device');
+  await act(async () => {
+    alert.mock.calls[0][2]?.[1].onPress?.();
+  });
+  expect(
+    await screen.findByText('bookSources.languageUnavailable'),
+  ).toBeOnTheScreen();
+  expect(screen.getByText('A short description.')).toBeOnTheScreen();
+  expect(online).not.toHaveBeenCalled();
+});
 
 it('keeps the original UI for disabled translation or missing descriptions', () => {
   settings({ translateEnabled: false });

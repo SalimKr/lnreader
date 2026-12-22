@@ -65,6 +65,8 @@ export type MigrateNovelData = {
 export type EpubImportFile = {
   filename: string;
   uri: string;
+  title?: string;
+  author?: string;
 };
 
 export type EpubExportData = {
@@ -85,6 +87,7 @@ export type ChapterDownload = {
 };
 
 export type BackgroundTask =
+  | { name: 'DOWNLOAD_BOOK'; data: import('../books/jobs').BookJob }
   | { name: 'IMPORT_EPUB'; data: { files: EpubImportFile[] } }
   | { name: 'EXPORT_EPUB'; data: EpubExportData }
   | {
@@ -115,6 +118,7 @@ export type BackgroundTask =
         novelId: number;
         novelName: string;
         chapterIds: number[];
+        bookTarget?: import('../books/jobs').BookTranslationTarget;
       };
     }
   | DownloadChapterTask;
@@ -152,6 +156,11 @@ export type TaskProgressUpdater = (
 ) => void;
 
 export type BackgroundTaskExecutionContext = {
+  enqueueBookTranslation?: (
+    id: number,
+    name: string,
+    target: import('../books/jobs').BookTranslationTarget,
+  ) => Promise<'queued' | 'duplicate' | undefined>;
   signal?: AbortSignal;
   checkpoint?: string;
   updateCheckpoint: (checkpoint: string) => Promise<void>;

@@ -9,6 +9,7 @@ version = '0.1.0'
 android {
   namespace "expo.modules.nativefile"
   defaultConfig {
+    consumerProguardFiles 'proguard-rules.pro'
     versionCode 1
     versionName "0.1.0"
   }
@@ -18,6 +19,9 @@ android {
 }
 
 dependencies {
+  implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+  implementation 'com.google.mlkit:language-id:17.0.6'
+  implementation 'com.google.mlkit:translate:17.0.3'
   implementation 'com.facebook.react:react-android'
   implementation 'com.squareup.okhttp3:okhttp:4.12.0'
   implementation 'com.squareup.okhttp3:okhttp-urlconnection:4.12.0'

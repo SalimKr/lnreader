@@ -1,7 +1,16 @@
 import { getString } from '@i18n/translations';
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Image,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -19,18 +28,34 @@ import {
   type TranslateSettings,
 } from '@hooks/persisted/useTranslateSettings';
 import { getProviderConfig } from '@services/translate/providerConfig';
-import { GtxCooldownError } from '@services/translate/providers/gtxQueue';
+import {
+  GtxCooldownError,
+  gtxQueue,
+} from '@services/translate/providers/gtxQueue';
 import { translationAttributes } from '@utils/chapterHtml';
 import { translateSummary } from '@utils/translate';
+import NativeFile from '@modules/native-file';
+import { plainDescription } from '@services/epub/description';
 import { ThemeColors } from '@theme/types';
 
 interface NovelSummaryProps {
   summary: string;
+  selectable?: boolean;
+  isLocal?: boolean;
   isExpanded: boolean;
   theme: ThemeColors;
 }
 
-const NovelSummary = (props: NovelSummaryProps) => {
+const NovelSummary = ({
+  summary: raw,
+  isLocal,
+  ...rest
+}: NovelSummaryProps) => {
+  const summary = useMemo(
+    () => (isLocal ? plainDescription(raw) : raw),
+    [raw, isLocal],
+  );
+  const props = { ...rest, summary, isLocal };
   const settings = useTranslateSettings();
   if (!props.summary.trim()) {
     return <SummaryText {...props} summary="" />;
@@ -51,6 +76,7 @@ const NovelSummary = (props: NovelSummaryProps) => {
         translateTargetLanguage,
         deeplPlan,
         microsoftRegion,
+        settings.allowOfflineDescriptions,
         props.summary,
       ])}
       {...props}
@@ -61,6 +87,8 @@ const NovelSummary = (props: NovelSummaryProps) => {
 
 function TranslatableSummary({
   summary,
+  selectable,
+  isLocal,
   theme,
   isExpanded,
   settings,
@@ -73,9 +101,27 @@ function TranslatableSummary({
   const [translated, setTranslated] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [onDevice, setOnDevice] = useState(false);
+  const [waiting, setWaiting] = useState('');
   const request = useRef<AbortController | null>(null);
   const results = useRef(new Map<string, string>());
-  useEffect(() => () => request.current?.abort(), []);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      request.current?.abort();
+    };
+  }, []);
+  const canRetry = useSyncExternalStore(
+    gtxQueue.subscribeRetry,
+    gtxQueue.canRetryNow,
+  );
+  const allowDevice =
+    isLocal &&
+    settings.allowOfflineDescriptions === true &&
+    (settings.translateProvider ?? 'gtx') === 'gtx' &&
+    !!NativeFile.translateDescription;
 
   const showOriginal = () => {
     request.current?.abort();
@@ -83,11 +129,17 @@ function TranslatableSummary({
     setLoading(false);
     setTranslated('');
     setError('');
+    setWaiting('');
+    setOnDevice(false);
   };
 
-  const translate = async () => {
-    if (request.current) return;
-    const cached = results.current.get(language);
+  const translate = async (device = false) => {
+    if (!mounted.current || request.current || (device && !allowDevice)) return;
+    const cacheKey = device ? 'device/' + language : language;
+    const cached = results.current.get(cacheKey);
+    setError('');
+    setWaiting('');
+    setOnDevice(device);
     if (cached) {
       setTranslated(cached);
       return;
@@ -96,21 +148,52 @@ function TranslatableSummary({
     const { signal } = controller;
     request.current = controller;
     setLoading(true);
-    setError('');
     try {
       const provider = settings.translateProvider ?? 'gtx';
+      if (device && NativeFile.translateDescription) {
+        const result = await NativeFile.translateDescription(summary, language);
+        if (signal.aborted) return;
+        if (!result.trim()) throw new Error('empty');
+        results.current.set(cacheKey, result);
+        setTranslated(result);
+        return;
+      }
       const config = await getProviderConfig(provider, settings, signal);
       if (signal.aborted) return;
       if (provider !== 'gtx' && !config.apiKey) {
         setError(getString('novelScreen.summaryKeyRequired'));
         return;
       }
-      const result = await translateSummary(summary, language, config);
+      const result = await translateSummary(summary, language, {
+        ...config,
+        onCooldown: retryAt => {
+          if (!signal.aborted) {
+            setWaiting(
+              getString('bookSources.retryDescription', {
+                time: new Date(retryAt).toLocaleTimeString(),
+              }),
+            );
+          }
+        },
+        onChunkComplete: () => {
+          if (!signal.aborted) setWaiting('');
+        },
+      });
       if (signal.aborted) return;
-      results.current.set(language, result);
+      results.current.set(cacheKey, result);
       setTranslated(result);
     } catch (failure) {
       if (signal.aborted) return;
+      if (device) {
+        setError(
+          getString(
+            (failure as { code?: string })?.code === 'UNSUPPORTED_LANGUAGE'
+              ? 'bookSources.languageUnavailable'
+              : 'bookSources.deviceFailed',
+          ),
+        );
+        return;
+      }
       setError(
         failure instanceof GtxCooldownError
           ? failure.message
@@ -120,8 +203,28 @@ function TranslatableSummary({
       if (!signal.aborted) {
         request.current = null;
         setLoading(false);
+        setWaiting('');
       }
     }
+  };
+
+  const offerDevice = () => {
+    const active = request.current;
+    Alert.alert(
+      getString('bookSources.device'),
+      getString('bookSources.modelNotice'),
+      [
+        { text: getString('common.cancel'), style: 'cancel' },
+        {
+          text: getString('bookSources.translateGoogle'),
+          onPress: () => {
+            if (active !== request.current || active?.signal.aborted) return;
+            showOriginal();
+            void translate(true);
+          },
+        },
+      ],
+    );
   };
 
   const label =
@@ -141,7 +244,7 @@ function TranslatableSummary({
           accessibilityRole="button"
           accessibilityLabel={action}
           accessibilityState={{ busy: loading }}
-          onPress={loading || translated ? showOriginal : translate}
+          onPress={loading || translated ? showOriginal : () => translate()}
           style={styles.action}
           android_ripple={{ color: theme.surfaceVariant }}
         >
@@ -179,6 +282,46 @@ function TranslatableSummary({
           </View>
         </Pressable>
       </View>
+      {waiting ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: theme.onSurfaceVariant }}
+        >
+          {waiting}
+        </Text>
+      ) : null}
+      {waiting && canRetry ? (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.action}
+          onPress={gtxQueue.retryNow}
+        >
+          <Text style={[styles.actionLabel, { color: theme.primary }]}>
+            {getString('translation.retryGoogle')}
+          </Text>
+        </Pressable>
+      ) : null}
+      {allowDevice && !translated && (!loading || waiting) ? (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.action}
+          onPress={offerDevice}
+        >
+          <MaterialCommunityIcons
+            name="cellphone"
+            size={18}
+            color={theme.primary}
+          />
+          <Text style={[styles.actionLabel, { color: theme.primary }]}>
+            {getString('bookSources.device')}
+          </Text>
+        </Pressable>
+      ) : null}
+      {loading && onDevice ? (
+        <Text style={{ color: theme.onSurfaceVariant }}>
+          {getString('bookSources.preparing')}
+        </Text>
+      ) : null}
       {error ? (
         <Text
           accessibilityLiveRegion="polite"
@@ -189,10 +332,28 @@ function TranslatableSummary({
       ) : null}
       <SummaryText
         theme={theme}
+        selectable={selectable}
         summary={translated || summary}
         isExpanded={isExpanded}
         language={translated ? language : undefined}
       />
+      {translated && onDevice ? (
+        <Pressable
+          accessibilityLabel={getString('bookSources.notice')}
+          accessibilityRole="link"
+          style={styles.attribution}
+          onPress={() =>
+            void Linking.openURL(
+              'https://docs.cloud.google.com/translate/attribution#disclaimer',
+            ).catch(() => {})
+          }
+        >
+          <Image
+            source={require('../../../../../assets/google-translate.png')}
+            style={{ width: 176, height: 16 }}
+          />
+        </Pressable>
+      ) : null}
       {pickerOpen && (
         <LanguagePickerModal
           visible
@@ -211,6 +372,7 @@ function TranslatableSummary({
 
 const SummaryText = ({
   summary,
+  selectable,
   isExpanded,
   theme,
   language,
@@ -227,6 +389,7 @@ const SummaryText = ({
       accessibilityState={{ expanded }}
     >
       <Text
+        selectable={selectable}
         style={[
           styles.summaryText,
           { color: textColor },
@@ -254,6 +417,12 @@ const SummaryText = ({
 export default NovelSummary;
 
 const styles = StyleSheet.create({
+  attribution: {
+    backgroundColor: '#fff',
+    padding: 6,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+  },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',

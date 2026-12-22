@@ -1,4 +1,5 @@
 import NativeFile from '@modules/native-file';
+import { NOVEL_STORAGE } from '@utils/Storages';
 import { dbManager } from '@database/db';
 import NativeBackgroundTasks from '@modules/native-background-tasks';
 import { OfflineError } from '@services/backgroundTasks/connectivity';
@@ -230,6 +231,29 @@ it('resumes after a long cooldown without dropping pending chapters or rewriting
   expect(network).toHaveBeenCalledTimes(4);
 });
 
+it('keeps the approved language and refuses a change of book provider', async () => {
+  const job = {
+    ...novel,
+    chapterIds: [1],
+    bookTarget: { provider: 'gtx' as const, language: 'fr' },
+  };
+  const key = translationKey({ id: 1, pluginId: 'source' }, 1, {
+    ...settings,
+    translateTargetLanguage: 'fr',
+  });
+  files.set(getTranslationCachePath(key), cachedHtml);
+  await translateNovel(job, update, context);
+  expect(progress.at(-1)?.completionText).toContain('1 already cached');
+  await expect(
+    translateNovel(
+      { ...job, bookTarget: { provider: 'deepl', language: 'ar' } },
+      update,
+      context,
+    ),
+  ).rejects.toThrow();
+  expect(network).not.toHaveBeenCalled();
+});
+
 it('lists cached and undownloaded chapters separately when no work was needed', async () => {
   mockLookup.mockResolvedValueOnce({ id: 1, novelId: 1, isDownloaded: false });
   files.set(cachePath(2), cachedHtml);
@@ -319,7 +343,7 @@ it('does not make a failed bulk task look complete or retranslate cached success
   const job = { ...novel, chapterIds: [41, 42, 43] };
   const first = translateNovel(job, update, context).catch(e => e);
   await tick(5000);
-  expect((await first).message).toContain('#42');
+  expect((await first).message).toContain('#42 Chapter 42');
   expect(files.get(cachePath(41))).toContain('أول');
   expect(files.get(cachePath(43))).toContain('ثالث');
   expect(files.has(cachePath(42))).toBe(false);
@@ -327,6 +351,64 @@ it('does not make a failed bulk task look complete or retranslate cached success
   expect(files.get(cachePath(42))).toContain('مرحبا');
   expect(network).toHaveBeenCalledTimes(4);
 });
+
+it('skips non-text local pages, preserves originals, and still reports missing files', async () => {
+  mockNovel.mockReturnValue({ id: 1, pluginId: 'local' });
+  const prefix = NOVEL_STORAGE + '/local/1/';
+  files.set(prefix + '71/index.html', '<p><img src="cover.jpg" /></p>');
+  files.set(prefix + '72/index.html', ' ');
+  const job = translateNovel(
+    { ...novel, chapterIds: [71, 72, 73] },
+    update,
+    context,
+  );
+  await tick(5000);
+  await job;
+  expect(network).toHaveBeenCalledTimes(1);
+  expect(files.get(prefix + '71/index.html')).toContain('cover.jpg');
+  expect(files.get(prefix + '72/index.html')).toBe(' ');
+  expect(progress.at(-1)?.completionText).toBe(
+    'Translated 1 · Cached 0 · Skipped 2 · Failed 0',
+  );
+  expect(progress.at(-1)?.isRunning).toBe(false);
+  jest
+    .mocked(NativeFile.exists)
+    .mockImplementation(async path => files.has(path));
+  await expect(
+    translateNovel({ ...novel, chapterIds: [74] }, update, context),
+  ).rejects.toThrow('#74 Chapter 74');
+});
+
+it.each([false, true])(
+  'resumes only matching completed batches when source changed=%s',
+  async changed => {
+    const key = translationKey({ id: 1, pluginId: 'local' }, 80, settings);
+    const dest = getTranslationCachePath(key);
+    const run = (letter: string) =>
+      translateForStorage(
+        key,
+        '<p>' + letter.repeat(4800) + 'b'.repeat(800) + '</p>',
+        settings,
+        undefined,
+        () => {},
+      );
+    network
+      .mockResolvedValueOnce(reply('البداية'))
+      .mockResolvedValueOnce(reply('', 400));
+    const failed = run('a').catch(error => error);
+    await tick(5000);
+    expect(await failed).toBeInstanceOf(Error);
+    expect(files.has(dest)).toBe(false);
+    expect(files.has(dest + '.partial/0.json')).toBe(true);
+    const retry = run(changed ? 'z' : 'a');
+    await tick(10000);
+    await retry;
+    expect(network).toHaveBeenCalledTimes(changed ? 4 : 3);
+    expect(files.get(dest)?.includes('البداية')).toBe(!changed);
+    expect(files.get(dest)).toContain('مرحبا');
+    expect(NativeFile.unlink).toHaveBeenCalledWith(dest + '.partial');
+  },
+);
 
 it('keeps paid translation independent of Google Free cooldowns', async () => {
   network.mockResolvedValueOnce(reply('', 429, '3600')).mockResolvedValueOnce({

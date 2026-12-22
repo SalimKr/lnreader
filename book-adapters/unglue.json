@@ -1,0 +1,8 @@
+{
+  "api": 1,
+  "id": "unglue",
+  "version": 1,
+  "kind": "opds",
+  "name": "Unglue.it",
+  "url": "https://unglue.it/api/opds/epub/"
+}

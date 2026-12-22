@@ -29,6 +29,7 @@ import MigrateNovel from '../screens/browse/migration/MigrationNovels';
 import MalTopNovels from '../screens/browse/discover/MalTopNovels';
 import AniListTopNovels from '../screens/browse/discover/AniListTopNovels';
 import BrowseSettings from '../screens/browse/settings/BrowseSettings';
+import BookPreview from '@screens/browse/BookPreview';
 import PluginDetailsScreen from '../screens/browse/PluginDetailsScreen';
 import WebviewScreen from '@screens/WebviewScreen/WebviewScreen';
 import UpcomingScreen from '@screens/upcoming/UpcomingScreen';
@@ -150,6 +151,7 @@ const MainNavigator = () => {
           <Stack.Screen name="BrowseMal" component={MalTopNovels} />
           <Stack.Screen name="BrowseAL" component={AniListTopNovels} />
           <Stack.Screen name="BrowseSettings" component={BrowseSettings} />
+          <Stack.Screen name="BookPreview" component={BookPreview} />
           <Stack.Screen name="PluginDetails" component={PluginDetailsScreen} />
           <Stack.Screen
             name="GlobalSearchScreen"
