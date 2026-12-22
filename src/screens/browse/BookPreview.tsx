@@ -40,6 +40,7 @@ import NovelSummary from '@screens/novel/components/NovelSummary/NovelSummary';
 import CatalogBrowser from './CatalogBrowser';
 import BookSourcesManager from './BookSourcesManager';
 import { activeCatalogs } from '@services/books/repository';
+import { bookFormat, formats } from '@services/books/formats';
 import {
   makeSource,
   origin,
@@ -63,6 +64,8 @@ function editionRef(item: Edition) {
     id: item.id,
     hash: item.hash,
     checksum: item.checksum,
+    format: bookFormat(item.format),
+    author: item.author,
   };
 }
 
@@ -321,7 +324,12 @@ function BookBrowser({
       if (saved?.novelId) return openBook(saved.novelId);
       if (saved) {
         return run(async () => {
-          const book = await enqueueBook(async () => saved.path);
+          const book = await enqueueBook(
+            async () => saved.path,
+            undefined,
+            undefined,
+            { title: item.title, author: item.author },
+          );
           setLocal({ ...saved, novelId: book.id });
           setMessage(getString('bookPreview.ready', { title: book.name }));
         }, true);
@@ -536,8 +544,13 @@ function BookBrowser({
                     <Text style={muted}>
                       {getString('bookSources.sourceUnavailable')}
                     </Text>
-                  ) : selection.format === 'epub' || saved ? (
+                  ) : bookFormat(selection.format) || saved ? (
                     <>
+                      {selection.format === 'pdf' && (
+                        <Text style={muted}>
+                          {getString('bookSources.pdfNote')}
+                        </Text>
+                      )}
                       {!saved && (
                         <Text style={muted}>
                           {getString('bookPreview.consent')}
@@ -549,13 +562,15 @@ function BookBrowser({
                         icon={saved?.novelId ? 'book-open-variant' : 'download'}
                         onPress={() => acquire(selection)}
                       >
-                        {getString(
-                          saved?.novelId
-                            ? 'bookSources.localEdition'
-                            : saved
-                              ? 'bookSources.storedOriginal'
-                              : 'bookPreview.download',
-                        )}
+                        {saved?.novelId
+                          ? getString('bookSources.localEdition')
+                          : saved
+                            ? getString('bookSources.storedOriginal')
+                            : selection.format === 'epub'
+                              ? getString('bookPreview.download')
+                              : getString('bookSources.downloadFormat', {
+                                  format: selection.format.toUpperCase(),
+                                })}
                       </Button>
                       {saved?.novelId ? (
                         <BookTranslationAction
@@ -636,11 +651,33 @@ function BookBrowser({
                     setFilters({
                       ...filters,
                       epubOnly: !filters.epubOnly,
+                      format: undefined,
                     })
                   }
                 >
                   {getString('bookSources.epubOnly')}
                 </Chip>
+                {formats
+                  .filter(kind => kind !== 'epub')
+                  .map(kind => (
+                    <Chip
+                      key={kind}
+                      disabled={disabled}
+                      selected={filters.format === kind}
+                      onPress={() =>
+                        setFilters({
+                          ...filters,
+                          epubOnly: false,
+                          format: filters.format === kind ? undefined : kind,
+                        })
+                      }
+                    >
+                      {kind.toUpperCase()}
+                    </Chip>
+                  ))}
+              </View>
+              <Text style={muted}>{getString('bookSources.fileFormats')}</Text>
+              <View style={styles.row}>
                 {(['', 'english', 'arabic'] as const).map(language => (
                   <Chip
                     key={language}

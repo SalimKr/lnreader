@@ -20,6 +20,8 @@ import type {
 import NativeFile from '@modules/native-file';
 import NativeZipArchive from '@modules/native-zip-archive';
 import { epub } from '@modules/nitro-epub';
+import { bookFormat, type BookFormat } from '../books/formats';
+import { prepareDocument } from '../books/documents';
 import { createImportProgressReporter } from './importProgress';
 
 let sequence = 0;
@@ -27,7 +29,15 @@ let tail = Promise.resolve();
 
 // The Android document picker and source downloads share a content-addressed
 // original. Keep copies of picker files on platforms without the native helper.
-async function preserve(uri: string, token: string) {
+async function preserve(uri: string, token: string, format: BookFormat) {
+  if (format !== 'epub') {
+    if (!NativeFile.preserveDocument) {
+      throw new Error(getString('bookSources.invalidBook'));
+    }
+    return NativeFile.preserveDocument(uri, format).catch(() => {
+      throw new Error(getString('bookSources.invalidBook'));
+    });
+  }
   if (NativeFile.preserveEpub) {
     try {
       return await NativeFile.preserveEpub(uri);
@@ -60,7 +70,7 @@ async function discardPending(id: number, pending: string) {
 }
 
 async function importOne(
-  { uri, filename }: EpubImportFile,
+  { uri, filename, title, author }: EpubImportFile,
   setMeta: TaskProgressUpdater,
   signal?: AbortSignal,
 ): Promise<number> {
@@ -70,7 +80,8 @@ async function importOne(
   check();
   setMeta(meta => ({ ...meta, isRunning: true, progress: 0 }));
   const token = Date.now() + '-' + ++sequence;
-  const file = await preserve(uri, token);
+  const format = bookFormat(filename.split('.').pop() ?? '') ?? 'epub';
+  const file = await preserve(uri, token, format);
   const existing = await existingBook(file);
   if (existing) return existing.id;
   const key = originalKey(file);
@@ -83,9 +94,25 @@ async function importOne(
   let ownedId: number | undefined;
   try {
     await NativeFile.mkdir(root);
-    await NativeZipArchive.unzip(file, root);
+    if (format === 'epub') {
+      await NativeZipArchive.unzip(file, root);
+    } else {
+      setMeta(meta => ({
+        ...meta,
+        progressText: getString('bookSources.preparingFormat', {
+          format: format.toUpperCase(),
+        }),
+      }));
+    }
     check();
-    const novel = await epub.parseNovelAndChapters(root);
+    const novel =
+      format === 'epub'
+        ? await epub.parseNovelAndChapters(root)
+        : await prepareDocument(file, format, root, check).catch(() => {
+            check();
+            throw new Error(getString('bookSources.invalidBook'));
+          });
+    check();
     if (!novel.chapters?.length) {
       throw new Error(getString('bookSources.invalidEpub'));
     }
@@ -98,8 +125,11 @@ async function importOne(
           inLibrary: false,
           path: pending,
           name:
-            novel.name?.trim() || filename.replace(/\.epub$/i, '') || filename,
-          author: novel.author || '',
+            novel.name?.trim() ||
+            title ||
+            filename.replace(/\.(epub|pdf|mobi|azw3|txt)$/i, '') ||
+            filename,
+          author: novel.author || author || '',
           artist: novel.artist || '',
           summary: plainDescription(novel.summary || ''),
         })

@@ -219,7 +219,8 @@ export default function CatalogBrowser({
           <Text style={[styles.heading, ink]}>{page.title}</Text>
           {page.search ||
           page.descriptor ||
-          new URL(page.address).origin === new URL(gutenberg).origin ? (
+          (!page.json &&
+            new URL(page.address).origin === new URL(gutenberg).origin) ? (
             <View style={styles.row}>
               <TextInput
                 style={styles.fill}
@@ -277,6 +278,7 @@ export default function CatalogBrowser({
                   />
                 )}
                 <View style={styles.fill}>
+                  {!!item.group && <Text style={secondary}>{item.group}</Text>}
                   <Text selectable={!item.next} style={[styles.title, ink]}>
                     {item.title}
                   </Text>
@@ -310,6 +312,8 @@ export default function CatalogBrowser({
                   source: 'opds' as const,
                   page: page.address,
                   edition: file.id,
+                  format: file.format,
+                  author: item.author,
                 };
                 return (
                   <View key={file.id}>
@@ -319,13 +323,22 @@ export default function CatalogBrowser({
                         ? ' · ' + (file.bytes / 1048576).toFixed(2) + ' MiB'
                         : ''}
                     </Text>
+                    {file.format === 'pdf' && (
+                      <Text style={secondary}>
+                        {getString('bookSources.pdfNote')}
+                      </Text>
+                    )}
                     <Button
                       icon="download"
                       mode="contained"
                       disabled={blocked}
                       onPress={() => acquire(item.title, ref)}
                     >
-                      {getString('bookPreview.download')}
+                      {file.format === 'epub'
+                        ? getString('bookPreview.download')
+                        : getString('bookSources.downloadFormat', {
+                            format: file.format.toUpperCase(),
+                          })}
                     </Button>
                     <BookTranslationAction
                       title={item.title}

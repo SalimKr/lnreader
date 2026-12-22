@@ -39,6 +39,7 @@
   "dependencies": {
     "@expo/ui": "~58.0.29",
     "@legendapp/list": "^3.7.3",
+    "@lingo-reader/mobi-parser": "0.4.7",
     "@lodev09/react-native-true-sheet": "4.1.2",
     "@noble/ciphers": "^2.2.0",
     "@noble/hashes": "^2.4.0",

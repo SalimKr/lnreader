@@ -1,0 +1,49 @@
+diff --git a/dist/index.browser.mjs b/dist/index.browser.mjs
+--- a/dist/index.browser.mjs
++++ b/dist/index.browser.mjs
+@@ -62,5 +62,6 @@
+ function saveResource(data, type, filename, imageSaveDir) {
+   {
+-    return URL.createObjectURL(new Blob([data], { type }));
++    if (typeof imageSaveDir === "function") return imageSaveDir(data, type);
++    return URL.createObjectURL(new Blob([data], { type }));
+   }
+ }
+@@ -665,5 +666,5 @@
+     this.resourceStart = this.mobiHeader.resourceStart;
+     if (!this.isKf8) {
+-      const boundary = this.exth.boundary ?? 4294967295;
++      const boundary = this.exth?.boundary ?? 4294967295;
+       if (boundary < 4294967295) {
+         try {
+@@ -1080,5 +1081,9 @@
+   replace(str) {
++    if (typeof this.resourceSaveDir === "function") {
++      const body = str.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? str;
++      return { html: this.replaceResources(body), css: [] };
++    }
+     const cssUrls = [];
+-    const head = str.match(/<head[^>]*>([\s\S]*)<\/head>/i)[1];
++    const head = str.match(/<head[^>]*>([\s\S]*)<\/head>/i)?.[1] ?? "";
+     const links = head.match(/<link[^>]*>/gi) ?? [];
+     for (const link of links) {
+@@ -1218,6 +1223,6 @@
+     }
+     const lastChapterText = chapters[chapters.length - 1].text;
+-    chapters[chapters.length - 1].text = lastChapterText.slice(0, lastChapterText.indexOf("</body>"));
++    chapters[chapters.length - 1].text = lastChapterText.split(/<\/body>/i)[0];
+     const firstChapterText = chapters[0].text;
+     const bodyOpenTagIndex = firstChapterText.indexOf("<body>");
+-    chapters[0].text = firstChapterText.slice(bodyOpenTagIndex + "<body>".length);
++    chapters[0].text = firstChapterText.replace(/^[\s\S]*?<body[^>]*>/i, "");
+@@ -1293,7 +1298,8 @@
+     html = html.replace(
+-      /<img[^>]*>/g,
++      /<img[^>]*>/gi,
+       (matched) => {
+-        const recindex = matched.match(this.recindexReg)[1];
++        const recindex = matched.match(this.recindexReg)?.[1];
++        if (!recindex) return matched;
+         const url = this.loadResource(Number.parseInt(recindex));
+         return matched.replace(this.recindexReg, `src="${url}"`);
+       }
